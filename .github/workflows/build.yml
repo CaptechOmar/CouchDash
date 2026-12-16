@@ -70,8 +70,22 @@ jobs:
       - name: Download and prepare webOS SDK
         run: npm run sdk
 
+      - name: Pick the build version
+        id: ver
+        run: |
+          base=$(node -p "require('./appinfo.json').version")
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            # Beta build: major.minor from appinfo.json plus the run number, so every push to main
+            # is a newer version that the Homebrew Channel offers as an update.
+            echo "build=${base%.*}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Cross-build and package IPK
         run: npm run package
+        env:
+          BREWDASH_BUILD_VERSION: ${{ steps.ver.outputs.build }}
 
       - name: Upload webOS package
         uses: actions/upload-artifact@v4
@@ -80,6 +94,20 @@ jobs:
           path: dist/*.ipk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish beta update repository
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base="https://github.com/${{ github.repository }}/releases/download/beta"
+          icon="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/assets/icons/icon.png"
+          node tools/gen-repo.mjs dist/*.ipk repo "$base" "$icon" "https://github.com/${{ github.repository }}"
+          gh release delete beta --cleanup-tag --yes || true
+          gh release create beta dist/*.ipk dist/sha256sums repo/manifest.json repo/apps.json \
+            --prerelease --target "${{ github.sha }}" \
+            --title "CouchDash beta ${{ steps.ver.outputs.build }}" \
+            --notes "Rolling beta build of the latest main (${{ github.sha }}). Add this address in the Homebrew Channel under Settings, Repositories: $base/apps.json"
 
       - name: Publish GitHub Release
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')

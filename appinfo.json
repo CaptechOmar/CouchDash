@@ -1,6 +1,6 @@
 {
   "id": "app.brewdash.soda",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "vendor": "sodasoba1",
   "type": "native",
   "main": "brewdash",
