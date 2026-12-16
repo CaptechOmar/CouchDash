@@ -10,17 +10,58 @@ pub enum ServiceKind {
     Sonarr,
     Seerr,
     Pihole,
+    Adguard,
+    Myspeed,
+    Dashdot,
+    Qbittorrent,
 }
+
+/// How a service lets BrewDash in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    /// An API key (or Pi-hole's app password).
+    Key,
+    /// A username (and password): the service's own account.
+    Account,
+    /// Nothing is required; a password or account may still be given.
+    Nothing,
+}
+
+/// How many services there are (sizes the per-service state arrays).
+pub const SERVICE_COUNT: usize = ServiceKind::ALL.len();
 
 impl ServiceKind {
     /// Build order and display order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 9] = [
         Self::Sabnzbd,
         Self::Radarr,
         Self::Sonarr,
         Self::Seerr,
         Self::Pihole,
+        Self::Adguard,
+        Self::Myspeed,
+        Self::Dashdot,
+        Self::Qbittorrent,
     ];
+
+    pub fn needs(self) -> Needs {
+        match self {
+            Self::Adguard => Needs::Account,
+            Self::Myspeed | Self::Dashdot | Self::Qbittorrent => Needs::Nothing,
+            _ => Needs::Key,
+        }
+    }
+
+    /// True when the username and password fields are the service's own login rather than a
+    /// reverse proxy's.
+    pub fn own_login(self) -> bool {
+        matches!(self, Self::Adguard | Self::Qbittorrent)
+    }
+
+    /// True when the API key field is used (MySpeed: its optional password).
+    pub fn uses_key(self) -> bool {
+        !matches!(self, Self::Adguard | Self::Dashdot | Self::Qbittorrent)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -29,6 +70,10 @@ impl ServiceKind {
             Self::Sonarr => "Sonarr",
             Self::Seerr => "Seerr",
             Self::Pihole => "Pi-hole",
+            Self::Qbittorrent => "qBittorrent",
+            Self::Dashdot => "dashdot",
+            Self::Myspeed => "MySpeed",
+            Self::Adguard => "AdGuard Home",
         }
     }
 
@@ -39,6 +84,10 @@ impl ServiceKind {
             Self::Sonarr => "sonarr",
             Self::Seerr => "seerr",
             Self::Pihole => "pihole",
+            Self::Qbittorrent => "qbittorrent",
+            Self::Dashdot => "dashdot",
+            Self::Myspeed => "myspeed",
+            Self::Adguard => "adguard",
         }
     }
 
@@ -58,6 +107,10 @@ impl ServiceKind {
             Self::Sonarr => 8989,
             Self::Seerr => 5055,
             Self::Pihole => 80,
+            Self::Qbittorrent => 8080,
+            Self::Dashdot => 3001,
+            Self::Myspeed => 5216,
+            Self::Adguard => 3000,
         }
     }
 
@@ -68,6 +121,10 @@ impl ServiceKind {
             Self::Sonarr => "TV shows",
             Self::Seerr => "Requests",
             Self::Pihole => "Network ad blocking",
+            Self::Qbittorrent => "Torrents",
+            Self::Dashdot => "Server stats",
+            Self::Myspeed => "Internet speed",
+            Self::Adguard => "DNS filtering",
         }
     }
 }
@@ -112,8 +169,20 @@ fn redacted(value: &str) -> &'static str {
 }
 
 impl ServiceConfig {
+    /// Enabled, with a valid address and an API key (the services that need one).
     pub fn configured(&self) -> bool {
-        self.enabled && valid_host(&self.host) && !self.api_key.is_empty()
+        self.ready(ServiceKind::Sabnzbd)
+    }
+
+    /// Enabled, with a valid address and whatever `kind` needs to log in.
+    pub fn ready(&self, kind: ServiceKind) -> bool {
+        self.enabled
+            && valid_host(&self.host)
+            && match kind.needs() {
+                Needs::Key => !self.api_key.is_empty(),
+                Needs::Account => !self.username.trim().is_empty(),
+                Needs::Nothing => true,
+            }
     }
 
     /// `http(s)://host[:port]/base` without a trailing slash.
@@ -229,6 +298,10 @@ pub struct Settings {
     pub sonarr: ServiceConfig,
     pub seerr: ServiceConfig,
     pub pihole: ServiceConfig,
+    pub adguard: ServiceConfig,
+    pub myspeed: ServiceConfig,
+    pub dashdot: ServiceConfig,
+    pub qbittorrent: ServiceConfig,
     /// The user's own local web pages, opened in the TV's browser.
     pub sites: Vec<Site>,
     /// TMDB API key (v3) or read access token (v4), for trending and upcoming lists.
@@ -254,6 +327,10 @@ impl std::fmt::Debug for Settings {
             .field("sonarr", &self.sonarr)
             .field("seerr", &self.seerr)
             .field("pihole", &self.pihole)
+            .field("adguard", &self.adguard)
+            .field("myspeed", &self.myspeed)
+            .field("dashdot", &self.dashdot)
+            .field("qbittorrent", &self.qbittorrent)
             .field("sites", &self.sites)
             .field("tmdb_key", &redacted(&self.tmdb_key))
             .field("trakt_client_id", &redacted(&self.trakt_client_id))
@@ -303,6 +380,10 @@ impl Settings {
             ServiceKind::Sonarr => &self.sonarr,
             ServiceKind::Seerr => &self.seerr,
             ServiceKind::Pihole => &self.pihole,
+            ServiceKind::Adguard => &self.adguard,
+            ServiceKind::Myspeed => &self.myspeed,
+            ServiceKind::Dashdot => &self.dashdot,
+            ServiceKind::Qbittorrent => &self.qbittorrent,
         }
     }
 
@@ -313,9 +394,12 @@ impl Settings {
         if key.is_empty() {
             return None;
         }
-        ServiceKind::ALL
-            .into_iter()
-            .find(|other| *other != kind && self.get(*other).api_key == key)
+        if kind.needs() != Needs::Key {
+            return None;
+        }
+        ServiceKind::ALL.into_iter().find(|other| {
+            *other != kind && other.needs() == Needs::Key && self.get(*other).api_key == key
+        })
     }
 
     pub fn get_mut(&mut self, kind: ServiceKind) -> &mut ServiceConfig {
@@ -325,6 +409,10 @@ impl Settings {
             ServiceKind::Sonarr => &mut self.sonarr,
             ServiceKind::Seerr => &mut self.seerr,
             ServiceKind::Pihole => &mut self.pihole,
+            ServiceKind::Adguard => &mut self.adguard,
+            ServiceKind::Myspeed => &mut self.myspeed,
+            ServiceKind::Dashdot => &mut self.dashdot,
+            ServiceKind::Qbittorrent => &mut self.qbittorrent,
         }
     }
 }

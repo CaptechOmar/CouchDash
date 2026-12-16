@@ -97,7 +97,7 @@ pub fn sort_movies(movies: &mut [Movie], sort: Sort) {
             movies.sort_by(|a, b| a.sort_title.cmp(&b.sort_title).then(a.title.cmp(&b.title)))
         }
         Sort::Added => movies.sort_by(|a, b| b.added.cmp(&a.added)),
-        Sort::Year => movies.sort_by(|a, b| b.year.cmp(&a.year)),
+        Sort::Year => movies.sort_by_key(|m| std::cmp::Reverse(m.year)),
         Sort::Size => movies.sort_by(|a, b| b.size_on_disk.total_cmp(&a.size_on_disk)),
         Sort::Rating => movies.sort_by(|a, b| b.rating.total_cmp(&a.rating)),
     }

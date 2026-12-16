@@ -11,6 +11,10 @@ It works with:
 | **Sonarr** | Series, seasons and episodes, searches, adding series, queue, calendar, server details |
 | **Seerr** (Overseerr, Jellyseerr) | Discovery, search, requests, approvals, issues |
 | **Pi-hole** (v5 and v6) | Today's numbers, the last 24 hours, top lists, pausing blocking |
+| **AdGuard Home** | Today's numbers, the query history, top queried, blocked and clients, pausing protection |
+| **MySpeed** | Latest speed test, history chart, averages, running a test now, pausing the schedule |
+| **dashdot** | Live CPU, memory, storage and network cards for your server |
+| **qBittorrent** (v4 and v5) | Torrent list with speeds and progress, pause, resume and remove, alternative speed limits |
 | **TMDB, Trakt, TVmaze, AniList** | Optional "what's new" rows on the dashboard |
 
 Everything talks to your own servers over your home network. Only the optional online lists reach the internet.
@@ -45,6 +49,10 @@ Everything talks to your own servers over your home network. Only the optional o
 - **Sonarr:** the same for series (A–Z quick jump included), plus seasons and episodes with per-season and per-episode searches and monitoring.
 - **Seerr:** discovery rows, search, requests with a season picker, approving, declining and deleting requests, and replying to or resolving issues.
 - **Pi-hole:** queries and blocks today, a 24-hour chart, top blocked domains and top clients, and pausing blocking for 5 minutes, 30 minutes or an hour.
+- **AdGuard Home:** queries, blocked share and average response time, a 24-hour chart, top queried and blocked domains and top clients, and pausing protection for 5 minutes, 30 minutes or an hour.
+- **MySpeed:** the latest download, upload and ping, a chart of recent tests, averages, **Run a test now** and pausing or resuming the schedule.
+- **dashdot:** processor, memory, storage and network at a glance, with live charts that fill in while the screen is open.
+- **qBittorrent:** every torrent with its state, progress, speed and time left; **OK** pauses, resumes or removes one (with or without its files); pause or resume all; switch the alternative speed limits; filter by state.
 - **My sites:** your own pages on the local network (a router, a NAS, a custom dashboard), opened in the TV's browser.
 - **Settings:** each service with its connection state, free space on Radarr's and Sonarr's root folders, server health checks, the online list keys, the age-rating country, and an About page with the data-source credits.
 - **Phone setup:** scan a QR code to type addresses, keys and search text on your phone instead of the remote.
@@ -62,6 +70,16 @@ Everything talks to your own servers over your home network. Only the optional o
      ssh root@<tv-address> "luna-send -i luna://com.webos.appInstallService/dev/install '{\"id\":\"app.brewdash.soda\",\"ipkUrl\":\"/tmp/brewdash.ipk\",\"subscribe\":true}'"
      ```
 4. Open **BrewDash** from the TV's app list.
+
+### Getting updates in the Homebrew Channel
+
+Every push to `main` builds a new beta and publishes it to the rolling [`beta` release](../../releases/tag/beta), together with a repository file the Homebrew Channel can read. To get updates on the TV:
+
+1. In the Homebrew Channel open **Settings → Repositories → Add repository** (or **Add**).
+2. Enter `https://github.com/CaptechOmar/CouchDash/releases/download/beta/apps.json`.
+3. Open the new repository's app list, choose **BrewDash** and install. Later builds show up as updates.
+
+Beta versions look like `0.2.<build number>`; the number rises with every build. Stable releases are published from version tags (`v*`).
 
 BrewDash needs webOS 4 or later.
 
@@ -128,6 +146,30 @@ If Seerr's image caching is on, posters come from Seerr itself.
    - **Pi-hole v5:** open **Settings** → **API** → **Show API token** and use the token.
 3. **Test:** press **Save and test**. BrewDash detects v5 or v6 by itself.
 
+### AdGuard Home
+
+1. **Address:** the address of the computer running AdGuard Home. The web interface port is usually **3000** (or **80** after setup).
+2. **Username and password:** the account you sign in to AdGuard Home with. These are the service's own login, not a proxy's.
+3. **Test:** press **Save and test**. "Connected" shows the AdGuard Home version.
+
+### MySpeed
+
+1. **Address:** the computer running MySpeed. The default port is **5216**.
+2. **Password:** leave empty unless you set one in MySpeed's settings.
+3. **Test:** press **Save and test**.
+
+### dashdot
+
+1. **Address:** the computer running dashdot. The default port is **3001**.
+2. dashdot has no login, so there is nothing else to fill in.
+3. **Test:** press **Save and test**. "Connected" shows the server's operating system.
+
+### qBittorrent
+
+1. **Address:** the computer running qBittorrent. The Web UI port is usually **8080**. Turn the Web UI on in qBittorrent's **Tools → Options → Web UI**.
+2. **Username and password:** the Web UI login. If you let this network in without a login (**Bypass authentication for clients in whitelisted IP subnets**), leave them empty.
+3. **Test:** press **Save and test**. "Connected" shows the qBittorrent version. After too many wrong passwords qBittorrent bans the TV's address for a while.
+
 ### Behind a reverse proxy
 
 If all your apps share one address on port 80 or 443 and are told apart by path:
@@ -153,7 +195,7 @@ Each app must also have its own **URL Base** set to the same path in its setting
 | **Colour keys** | Same as holding OK, on remotes that have them |
 | **Magic Remote** | Point to select, click to open, scroll with the wheel |
 
-The side menu holds every section: Dashboard, Calendar, SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, My sites and Settings.
+The side menu holds every section: Dashboard, Calendar, SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, My sites and Settings. AdGuard Home, MySpeed, dashdot and qBittorrent appear in it once you switch them on in Settings.
 
 Sections with tabs (SABnzbd, Radarr, Sonarr, Seerr) keep their options as the last tab as well.
 
@@ -484,4 +526,4 @@ You may use, change and share it, including in your own projects, as long as you
 - [Ionicons](https://ionic.io/ionicons) (MIT).
 - The TMDB logo, which is TMDB's trademark and not covered by this license.
 
-BrewDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG.
+BrewDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, AdGuard Home, MySpeed, dashdot, qBittorrent, TMDB, Trakt, TVmaze, AniList or LG.

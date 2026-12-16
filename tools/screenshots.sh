@@ -22,6 +22,13 @@ shot() {
   cp "${TMPDIR:-/tmp}/brewdash-mock-settings.json" "$BREWDASH_SETTINGS"
   xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" --assets "$ROOT/assets" --frames "${3:-260}" --keys "$keys" --screenshot "$OUT/$name.png" > /dev/null 2>&1 || echo "failed: $name"
 }
+# Like shot, with AdGuard Home, MySpeed, dashdot and qBittorrent switched on (13 side menu entries).
+shotx() {
+  name=$1
+  keys=$2
+  cp "${TMPDIR:-/tmp}/brewdash-mock-settings-extra.json" "$BREWDASH_SETTINGS"
+  xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" --assets "$ROOT/assets" --frames "${3:-260}" --keys "$keys" --screenshot "$OUT/$name.png" > /dev/null 2>&1 || echo "failed: $name"
+}
 shot dashboard ""
 shot dashboard-scrolled "down,down,down,down"
 shot sabnzbd "back,down,down,ok,down"
@@ -57,3 +64,10 @@ shot sabnzbd-servers "back,down,down,ok,right,right,down"
 shot radarr-history "back,down,down,down,ok,down,ok,right,right,right,ok"
 shot dashboard-add-movie "down,down,down,down,down,down,down,ok" 520
 shot dashboard-add-series "down,down,down,down,down,down,down,down,ok" 520
+shotx qbittorrent "back,down,down,down,ok" 420
+shotx qbittorrent-menu "back,down,down,down,ok,down,down,down,ok" 420
+shotx adguard "back,down,down,down,down,down,down,down,down,ok" 420
+shotx myspeed "back,down,down,down,down,down,down,down,down,down,ok" 420
+shotx dashdot "back,down,down,down,down,down,down,down,down,down,down,ok" 600
+shotx rail-all "back,down,down" 120
+shotx settings-all "back,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down" 1100

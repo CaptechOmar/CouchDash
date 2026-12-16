@@ -409,6 +409,92 @@ function seerr(url) {
   return { ok: true };
 }
 
+
+// AdGuard Home: basic auth with any username and password.
+function adguard(url, method, headers) {
+  if (!String(headers.authorization || '').startsWith('Basic ')) return null;
+  const p = url.pathname;
+  if (p === '/control/status') return { running: true, protection_enabled: true, protection_disabled_duration: 0, version: 'v0.107.52', dns_port: 53 };
+  if (p === '/control/stats') {
+    const hours = Array.from({ length: 24 }, (_, i) => Math.round(900 + 700 * Math.sin(i / 3.5) ** 2 + (i % 5) * 60));
+    return {
+      time_units: 'hours',
+      num_dns_queries: hours.reduce((a, b) => a + b, 0),
+      num_blocked_filtering: Math.round(hours.reduce((a, b) => a + b, 0) * 0.23),
+      avg_processing_time: 0.0124,
+      dns_queries: hours,
+      blocked_filtering: hours.map((h) => Math.round(h * 0.23)),
+      top_queried_domains: [{ 'api.example.com': 1820 }, { 'cdn.example.net': 1304 }, { 'time.example.org': 902 }],
+      top_blocked_domains: [{ 'ads.tracker.example': 960 }, { 'telemetry.example.com': 611 }, { 'metrics.example.net': 402 }],
+      top_clients: [{ '192.168.1.40': 5210 }, { '192.168.1.52': 3340 }, { '192.168.1.77': 1210 }],
+    };
+  }
+  if (p === '/control/protection' && method === 'POST') return {};
+  return undefined;
+}
+
+// MySpeed: no password set in the mock.
+function myspeed(url, method) {
+  const p = url.pathname;
+  if (p === '/api/info/version') return { local: '1.0.9', remote: '1.0.9' };
+  if (p === '/api/speedtests/status') return { paused: false, running: false };
+  if (p === '/api/speedtests' && method === 'GET') {
+    return Array.from({ length: 24 }, (_, i) => ({
+      id: 100 - i,
+      ping: 11 + (i % 4),
+      jitter: 1.2,
+      download: Math.round((410 + 45 * Math.sin(i / 2.2)) * 100) / 100,
+      upload: Math.round((88 + 9 * Math.cos(i / 3)) * 100) / 100,
+      time: 31,
+      type: i === 3 ? 'custom' : 'auto',
+      created: new Date(Date.now() - i * 2 * 3600e3).toISOString(),
+    }));
+  }
+  if (method === 'POST') return { message: 'ok' };
+  return undefined;
+}
+
+// dashdot: current readings only.
+function dashdot(url) {
+  const p = url.pathname;
+  const wave = (a, b) => a + b * Math.sin(Date.now() / 4000);
+  if (p === '/info') {
+    return {
+      os: { distro: 'Ubuntu', release: '24.04' },
+      cpu: { brand: 'Intel', model: 'Core i5-10500', cores: 6, threads: 12 },
+      ram: { size: 16e9 },
+      storage: [{ size: 4e12 }, { size: 8e12 }],
+    };
+  }
+  if (p === '/load/cpu') return [0, 1, 2, 3, 4, 5].map((core) => ({ core, load: Math.max(2, wave(24, 18) + core * 3) }));
+  if (p === '/load/ram') return wave(6.2e9, 0.4e9);
+  if (p === '/load/storage') return [2.6e12, 5.1e12];
+  if (p === '/load/network') return { up: Math.max(0, wave(1.2e6, 1e6)), down: Math.max(0, wave(14e6, 11e6)) };
+  return undefined;
+}
+
+// qBittorrent: form login that sets a SID cookie, plain-text answers for a few calls.
+function qbittorrent(url, method, headers) {
+  const p = url.pathname;
+  if (p === '/api/v2/auth/login') return { __raw: 'Ok.', headers: { 'Set-Cookie': 'SID=mock; HttpOnly; path=/' } };
+  if (!String(headers.cookie || '').includes('SID=mock')) return { __raw: 'Forbidden', status: 403 };
+  if (p === '/api/v2/app/version') return { __raw: 'v5.0.2' };
+  if (p === '/api/v2/transfer/speedLimitsMode') return { __raw: '0' };
+  if (p === '/api/v2/transfer/info') return { dl_info_speed: 18_400_000, up_info_speed: 2_300_000, dl_info_data: 912e9, up_info_data: 1.4e12, connection_status: 'connected' };
+  if (p === '/api/v2/torrents/info') {
+    const t = (hash, name, state, progress, dl, up, size, eta, category, ratio, seeds, peers) => ({ hash, name, state, progress, dlspeed: dl, upspeed: up, size, eta, category, ratio, num_seeds: seeds, num_leechs: peers });
+    return [
+      t('a1', 'Example.Linux.Distro.24.04.iso', 'downloading', 0.62, 12_400_000, 300_000, 5.8e9, 410, 'iso', 0.12, 38, 6),
+      t('a2', 'Open.Movie.Project.2160p.mkv', 'downloading', 0.18, 6_000_000, 120_000, 23e9, 2900, 'movies', 0.01, 14, 3),
+      t('a3', 'Public.Domain.Audiobook.Collection', 'stalledDL', 0.91, 0, 0, 1.2e9, 8640000, 'audio', 0.0, 0, 0),
+      t('a4', 'Conference.Talks.2025.1080p', 'stalledUP', 1, 0, 1_900_000, 9.4e9, 8640000, 'video', 2.31, 22, 1),
+      t('a5', 'Sample.Dataset.Archive.tar.zst', 'stoppedUP', 1, 0, 0, 3.1e9, 8640000, '', 1.05, 0, 0),
+    ];
+  }
+  if (method === 'POST') return { __raw: '' };
+  return undefined;
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   let body;
@@ -428,7 +514,19 @@ const server = http.createServer((req, res) => {
     url.pathname = url.pathname.slice(7);
     body = pihole(url, req.method);
   }
-  else if (url.pathname.startsWith('/radarr/')) {
+  else if (url.pathname.startsWith('/adguard/')) {
+    url.pathname = url.pathname.slice(8);
+    body = adguard(url, req.method, req.headers);
+  } else if (url.pathname.startsWith('/myspeed/')) {
+    url.pathname = url.pathname.slice(8);
+    body = myspeed(url, req.method);
+  } else if (url.pathname.startsWith('/dashdot/')) {
+    url.pathname = url.pathname.slice(8);
+    body = dashdot(url);
+  } else if (url.pathname.startsWith('/qbittorrent/')) {
+    url.pathname = url.pathname.slice(12);
+    body = qbittorrent(url, req.method, req.headers);
+  } else if (url.pathname.startsWith('/radarr/')) {
     url.pathname = url.pathname.slice(7);
     body = req.headers['x-api-key'] === 'mock' ? arrRoutes('radarr', url) : null;
   } else if (url.pathname.startsWith('/sonarr/')) {
@@ -441,6 +539,10 @@ const server = http.createServer((req, res) => {
   }
   if (body === undefined) {
     res.writeHead(404).end();
+    return;
+  }
+  if (body && body.__raw !== undefined) {
+    res.writeHead(body.status ?? 200, { 'Content-Type': 'text/plain', ...body.headers }).end(body.__raw);
     return;
   }
   if (Buffer.isBuffer(body)) {
@@ -467,6 +569,15 @@ server.listen(port, '127.0.0.1', () => {
     ],
   };
   const file = path.join(os.tmpdir(), 'brewdash-mock-settings.json');
-  fs.writeFileSync(file, JSON.stringify(settings, null, 2));
+  // The newer services stay off here so the side menu keeps its original order; the "extra"
+  // file turns them on for the screenshots of their own screens.
+  const extra = {
+    adguard: { ...service('/adguard'), api_key: '', username: 'mock', password: 'mock' },
+    myspeed: { ...service('/myspeed'), api_key: '' },
+    dashdot: { ...service('/dashdot'), api_key: '' },
+    qbittorrent: { ...service('/qbittorrent'), api_key: '', username: 'mock', password: 'mock' },
+  };
+  fs.writeFileSync(file, JSON.stringify({ ...settings, ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, { ...v, enabled: false }])) }, null, 2));
+  fs.writeFileSync(path.join(os.tmpdir(), 'brewdash-mock-settings-extra.json'), JSON.stringify({ ...settings, ...extra }, null, 2));
   console.log(`Mock servers on http://127.0.0.1:${port}\nSettings: BREWDASH_SETTINGS=${file}`);
 });

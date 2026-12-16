@@ -31,6 +31,14 @@
 9. **Dashboard and Settings layout** (2026-11-28). The search bar lives in the shortcuts card (no title). SABnzbd's card shows only the two-week download chart, at half width beside Pi-hole. Disk space and the Radarr/Sonarr health checks moved from the dashboard to the right side of Settings; the phone setup button and the "typing on a remote is slow" note sit under Online lists.
 10. **A–Z quick jump.** Radarr and Sonarr libraries show an A–Z column on the right when sorted by title (it is hidden for other sorts, where letters would not line up). Titles use the service's sort title, so a leading "The" is ignored; digits and symbols go under `#`.
 
+## Decided (2026-12-16)
+
+1. **AdGuard Home, MySpeed, dashdot and qBittorrent** are services 6 to 9. Their side menu entries appear only once the service is enabled; the older sections always show. The side menu spacing shrinks to fit when many are on.
+2. **Logins.** AdGuard Home uses HTTP basic auth and qBittorrent a form login with a session cookie; both reuse the username and password fields (labelled as the service's own login). MySpeed's optional password goes in the API key field (sent as `x-password` and `password`). dashdot has no login. `ServiceKind::needs` says what each service needs to count as set up.
+3. **qBittorrent 5** renamed pause and resume to stop and start; BrewDash tries the new names and falls back to the old.
+4. **dashdot** only reports current readings and its response shapes differ between versions, so the readers accept several shapes and the charts are built from what the screen has seen while open.
+5. **Updates.** Pushes to `main` publish a rolling `beta` prerelease (`apps.json`, `manifest.json`, the `.ipk`) with version `<major>.<minor>.<run number>`, so the Homebrew Channel sees each build as an update.
+
 ## Still open
 
 Nothing at the moment.
@@ -47,6 +55,8 @@ Nothing at the moment.
 
 ## To check on the TV
 
+- The Homebrew Channel accepting `apps.json` from a GitHub release URL as a repository (the format follows the official repository's `apps.json`, but this has not been tried on a TV).
+- dashdot, MySpeed and qBittorrent against real servers: their answers were written from the projects' source and API docs and tested against mocks only.
 - Opening a site: BrewDash asks webOS to start its browser with `luna-send-pub` (then `luna-send`). Whether a Homebrew app may do that without root is untested.
 - Settings are stored in `/media/developer/app.brewdash.soda/settings.json`, falling back to other writable folders. Confirm they survive an app update.
 - Whether the colour keys arrive as webOS scancodes 403–406, and that holding OK feels right.

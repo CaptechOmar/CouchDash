@@ -169,7 +169,7 @@ fn pairs(v: Option<&Value>) -> Vec<(String, i64)> {
                 .collect()
         })
         .unwrap_or_default();
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|p| std::cmp::Reverse(p.1));
     out
 }
 

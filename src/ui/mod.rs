@@ -65,7 +65,7 @@ pub struct Ctx<'a> {
     pub time: f64,
     /// The phone page address while the companion server is running.
     pub phone: Option<&'a str>,
-    pub conn: &'a [ConnState; 5],
+    pub conn: &'a [ConnState; crate::core::config::SERVICE_COUNT],
 }
 
 impl Ctx<'_> {
@@ -74,7 +74,7 @@ impl Ctx<'_> {
     }
 
     pub fn configured(&self, kind: ServiceKind) -> bool {
-        self.settings.get(kind).configured()
+        self.settings.get(kind).ready(kind)
     }
 }
 

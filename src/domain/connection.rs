@@ -1,7 +1,7 @@
 //! "Test connection" for each service, with messages that say what to fix.
 use super::api::{explain, net, query_escape};
 use crate::core::{
-    config::{ServiceConfig, ServiceKind, valid_host},
+    config::{Needs, ServiceConfig, ServiceKind, valid_host},
     http::{KeyAuth, Transport},
 };
 
@@ -21,9 +21,11 @@ impl ConnState {
         match self {
             Self::NotConfigured => "Not set up".into(),
             Self::Testing => "Testing…".into(),
-            Self::Connected { version, api } => match api {
-                Some(api) => format!("Connected · v{version} · API {api}"),
-                None => format!("Connected · v{version}"),
+            Self::Connected { version, api } => match (version_text(version), api) {
+                (Some(v), Some(api)) => format!("Connected · {v} · API {api}"),
+                (Some(v), None) => format!("Connected · {v}"),
+                (None, Some(api)) => format!("Connected · API {api}"),
+                (None, None) => "Connected".into(),
             },
             Self::Failed(message) => message.clone(),
         }
@@ -32,9 +34,22 @@ impl ConnState {
     /// For narrow places such as the Settings list: no API version.
     pub fn short_label(&self) -> String {
         match self {
-            Self::Connected { version, .. } => format!("Connected · v{version}"),
+            Self::Connected { version, .. } => match version_text(version) {
+                Some(v) => format!("Connected · {v}"),
+                None => "Connected".into(),
+            },
             _ => self.label(),
         }
+    }
+}
+
+/// "5.0.2" becomes "v5.0.2"; a name such as "Ubuntu 24.04" stays as it is; nothing stays nothing.
+fn version_text(version: &str) -> Option<String> {
+    let version = version.trim();
+    match version.chars().next() {
+        None | Some('?') => None,
+        Some(c) if c.is_ascii_digit() => Some(format!("v{version}")),
+        Some(_) => Some(version.to_owned()),
     }
 }
 
@@ -45,12 +60,18 @@ pub fn test(t: &dyn Transport, kind: ServiceKind, config: &ServiceConfig) -> Con
     if !valid_host(&config.host) || config.base().is_none() {
         return ConnState::Failed("The address or base URL contains invalid characters".into());
     }
-    if config.api_key.is_empty() {
-        return ConnState::Failed(if kind == ServiceKind::Pihole {
-            "Enter the app password (or the v5 API token)".into()
-        } else {
-            "Enter the API key".into()
-        });
+    match kind.needs() {
+        Needs::Key if config.api_key.is_empty() => {
+            return ConnState::Failed(if kind == ServiceKind::Pihole {
+                "Enter the app password (or the v5 API token)".into()
+            } else {
+                "Enter the API key".into()
+            });
+        }
+        Needs::Account if config.username.trim().is_empty() => {
+            return ConnState::Failed("Enter the username and password".into());
+        }
+        _ => {}
     }
     let result = match kind {
         ServiceKind::Sonarr => test_arr(t, config, true),
@@ -66,8 +87,16 @@ pub fn test(t: &dyn Transport, kind: ServiceKind, config: &ServiceConfig) -> Con
                 }),
             })
         }
+        ServiceKind::Adguard => super::adguard::test(t, config).map(plain),
+        ServiceKind::Myspeed => super::myspeed::test(t, config).map(plain),
+        ServiceKind::Dashdot => super::dashdot::test(t, config).map(plain),
+        ServiceKind::Qbittorrent => super::qbittorrent::test(t, config).map(plain),
     };
     result.unwrap_or_else(ConnState::Failed)
+}
+
+fn plain(version: String) -> ConnState {
+    ConnState::Connected { version, api: None }
 }
 
 fn test_arr(t: &dyn Transport, config: &ServiceConfig, sonarr: bool) -> Result<ConnState, String> {
@@ -172,6 +201,7 @@ mod tests {
             location: location.map(Into::into),
             content_type: String::new(),
             basic_challenge: false,
+            set_cookie: None,
             body: body.as_bytes().to_vec(),
         }
     }
@@ -188,6 +218,36 @@ mod tests {
         let mut proxy = response(401, None, "");
         proxy.basic_challenge = true;
         assert!(explain(&proxy, "Radarr").contains("username"));
+    }
+
+    #[test]
+    fn labels_cope_with_names_and_missing_versions() {
+        let state = |v: &str| ConnState::Connected {
+            version: v.into(),
+            api: None,
+        };
+        assert_eq!(state("5.0.2").label(), "Connected · v5.0.2");
+        assert_eq!(state("Ubuntu 24.04").label(), "Connected · Ubuntu 24.04");
+        assert_eq!(state("").label(), "Connected");
+        assert_eq!(state("?").short_label(), "Connected");
+    }
+
+    #[test]
+    fn services_without_keys_only_ask_for_what_they_need() {
+        let mut c = config();
+        c.api_key.clear();
+        assert_eq!(
+            test(&Fake::new(), ServiceKind::Adguard, &c),
+            ConnState::Failed("Enter the username and password".into())
+        );
+        // No key and no login needed: it goes straight to the network call.
+        let state = test(&Fake::new(), ServiceKind::Dashdot, &c);
+        assert_eq!(
+            state,
+            ConnState::Failed("Could not connect (wrong IP or port, or server down)".into())
+        );
+        assert!(!c.ready(ServiceKind::Adguard));
+        assert!(c.ready(ServiceKind::Dashdot) && c.ready(ServiceKind::Qbittorrent));
     }
 
     #[test]

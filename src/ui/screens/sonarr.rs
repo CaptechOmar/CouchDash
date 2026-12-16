@@ -147,7 +147,7 @@ impl Sonarr {
             .collect();
         match self.sort {
             Sort::Title => shown.sort_by(|a, b| a.sort_title.cmp(&b.sort_title)),
-            Sort::Year => shown.sort_by(|a, b| b.year.cmp(&a.year)),
+            Sort::Year => shown.sort_by_key(|s| std::cmp::Reverse(s.year)),
             Sort::Size => shown.sort_by(|a, b| b.size_on_disk.total_cmp(&a.size_on_disk)),
         }
         self.slots = shown

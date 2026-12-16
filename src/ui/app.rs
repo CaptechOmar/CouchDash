@@ -13,7 +13,7 @@ use crate::adapters::{
     storage::Storage,
 };
 use crate::core::{
-    config::{ServiceKind, Settings},
+    config::{SERVICE_COUNT, ServiceKind, Settings},
     http::Transport,
 };
 use crate::domain::connection::{self, ConnState};
@@ -29,28 +29,60 @@ pub enum Section {
     Sonarr,
     Seerr,
     Pihole,
+    Adguard,
+    Myspeed,
+    Dashdot,
+    Qbittorrent,
     Sites,
     Settings,
 }
 
 impl Section {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 13] = [
         Self::Dashboard,
         Self::Calendar,
         Self::Sabnzbd,
+        Self::Qbittorrent,
         Self::Radarr,
         Self::Sonarr,
         Self::Seerr,
         Self::Pihole,
+        Self::Adguard,
+        Self::Myspeed,
+        Self::Dashdot,
         Self::Sites,
         Self::Settings,
     ];
+
+    /// The service of a section that only appears in the side menu once that service is
+    /// enabled. The older sections always appear.
+    pub fn optional_service(self) -> Option<ServiceKind> {
+        match self {
+            Self::Adguard => Some(ServiceKind::Adguard),
+            Self::Myspeed => Some(ServiceKind::Myspeed),
+            Self::Dashdot => Some(ServiceKind::Dashdot),
+            Self::Qbittorrent => Some(ServiceKind::Qbittorrent),
+            _ => None,
+        }
+    }
+
+    /// The sections shown in the side menu for these settings.
+    pub fn visible(settings: &Settings) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|s| s.optional_service().is_none_or(|k| settings.get(k).enabled))
+            .collect()
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Dashboard => "Dashboard",
             Self::Calendar => "Calendar",
             Self::Pihole => "Pi-hole",
+            Self::Adguard => "AdGuard Home",
+            Self::Myspeed => "MySpeed",
+            Self::Dashdot => "dashdot",
+            Self::Qbittorrent => "qBittorrent",
             Self::Sites => "My sites",
             Self::Sabnzbd => "SABnzbd",
             Self::Radarr => "Radarr",
@@ -65,6 +97,10 @@ impl Section {
             Self::Dashboard => "home-outline",
             Self::Calendar => "calendar-outline",
             Self::Pihole => "shield-checkmark-outline",
+            Self::Adguard => "shield-outline",
+            Self::Myspeed => "speedometer-outline",
+            Self::Dashdot => "server-outline",
+            Self::Qbittorrent => "download-outline",
             Self::Sites => "globe-outline",
             Self::Sabnzbd => "cloud-download-outline",
             Self::Radarr => "film-outline",
@@ -79,6 +115,13 @@ impl Section {
     }
 }
 
+/// Where each side menu entry goes: the spacing shrinks when many services are enabled so the
+/// list always fits the screen. Returns (step between entries, tile size).
+fn rail_metrics(count: usize) -> (f32, f32) {
+    let step = RAIL_STEP.min((1080. - RAIL_START - 30.) / count.max(1) as f32);
+    (step, (step - 21.).clamp(48., 72.))
+}
+
 pub struct App {
     pub settings: Settings,
     storage: Option<Storage>,
@@ -91,8 +134,8 @@ pub struct App {
     stack: Vec<Box<dyn Screen>>,
     toasts: Vec<(String, f64)>,
     companion: Option<Companion>,
-    conn: [ConnState; 5],
-    tests: [Option<Ticket<ConnState>>; 5],
+    conn: [ConnState; SERVICE_COUNT],
+    tests: [Option<Ticket<ConnState>>; SERVICE_COUNT],
     time: f64,
     exit_armed: f64,
     pub quit: bool,
@@ -177,7 +220,10 @@ impl App {
             }
             Action::Toast(message) => self.toast(message),
             Action::SaveSettings(settings) => self.save(*settings),
-            Action::FocusRail => self.rail = Some(self.section.index()),
+            Action::FocusRail => {
+                let items = Section::visible(&self.settings);
+                self.rail = Some(items.iter().position(|s| *s == self.section).unwrap_or(0));
+            }
             Action::Go(section) => {
                 self.stack.clear();
                 self.section = section;
@@ -283,11 +329,12 @@ impl App {
         if self.stack.is_empty()
             && let Some(focus) = self.rail
         {
+            let items = Section::visible(&self.settings);
             match key {
                 Key::Up => self.rail = Some(focus.saturating_sub(1)),
-                Key::Down => self.rail = Some((focus + 1).min(Section::ALL.len() - 1)),
+                Key::Down => self.rail = Some((focus + 1).min(items.len() - 1)),
                 Key::Ok | Key::Right => {
-                    self.section = Section::ALL[focus];
+                    self.section = items[focus.min(items.len() - 1)];
                     self.rail = None;
                 }
                 Key::Back => {
@@ -469,7 +516,8 @@ impl App {
             conn,
         };
         let first = stack.iter().rposition(|s| !s.overlay());
-        draw_rail(r, &ctx, section, rail, stack.is_empty());
+        let items = Section::visible(ctx.settings);
+        draw_rail(r, &ctx, &items, section, rail, stack.is_empty());
         // Only the top screen keeps pointer targets, so each draw starts a fresh list.
         if first.is_none()
             && let Some(screen) = sections[section.index()].as_mut()
@@ -482,13 +530,14 @@ impl App {
             screen.draw(r, &mut ctx);
         }
         if rail.is_some() && stack.is_empty() {
-            draw_rail_open(r, &ctx, section, rail.unwrap_or(0));
+            draw_rail_open(r, &ctx, &items, section, rail.unwrap_or(0));
         }
         if stack.is_empty() {
             let width = if rail.is_some() { RAIL_OPEN_W } else { RAIL_W };
-            for i in 0..Section::ALL.len() {
+            let (step, _) = rail_metrics(items.len());
+            for i in 0..items.len() {
                 super::hit(
-                    Rect::new(0., RAIL_START - 8. + i as f32 * RAIL_STEP, width, RAIL_STEP),
+                    Rect::new(0., RAIL_START - 8. + i as f32 * step, width, step),
                     super::zone::RAIL,
                     i,
                 );
@@ -530,32 +579,39 @@ impl App {
 const RAIL_START: f32 = 136.;
 const RAIL_STEP: f32 = 93.;
 
-fn draw_rail(r: &mut Renderer, ctx: &Ctx, section: Section, rail: Option<usize>, active: bool) {
+fn draw_rail(
+    r: &mut Renderer,
+    ctx: &Ctx,
+    items: &[Section],
+    section: Section,
+    rail: Option<usize>,
+    active: bool,
+) {
     r.fill(Rect::new(0., 0., RAIL_W, 1080.), RAIL);
     ctx.icons
         .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
-    let start = RAIL_START;
-    for (i, s) in Section::ALL.iter().enumerate() {
-        let y = start + i as f32 * RAIL_STEP;
+    let (step, size) = rail_metrics(items.len());
+    for (i, s) in items.iter().enumerate() {
+        let y = RAIL_START + i as f32 * step;
         let selected = *s == section;
         let focused = active && rail == Some(i);
-        let tile = Rect::new(24., y, 72., 72.);
+        let tile = Rect::new((RAIL_W - size) / 2., y, size, size);
         if selected {
-            r.rounded(tile, 20., PANEL_HI);
+            r.rounded(tile, size * 0.28, PANEL_HI);
         }
         if focused {
-            widgets::focus_ring(r, tile, 20.);
+            widgets::focus_ring(r, tile, size * 0.28);
         }
         let color = if selected || focused { TEXT } else { MUTED };
-        ctx.icons.draw(r, s.icon(), tile.inset(18.), color);
+        ctx.icons.draw(r, s.icon(), tile.inset(size / 4.), color);
         if selected {
-            r.rounded(Rect::new(0., y + 16., 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(0., y + size * 0.22, 5., size * 0.56), 2.5, ACCENT);
         }
     }
 }
 
 /// The expanded rail with labels, shown while it has focus.
-fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, section: Section, focus: usize) {
+fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, focus: usize) {
     r.gradient(
         Rect::new(0., 0., RAIL_OPEN_W + 200., 1080.),
         0.,
@@ -564,27 +620,28 @@ fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, section: Section, focus: usize) {
     );
     r.fill(Rect::new(0., 0., RAIL_OPEN_W, 1080.), RAIL);
     widgets::text(r, 40., 56., "BrewDash", H2, Weight::Semibold, TEXT);
-    let start = RAIL_START;
-    for (i, s) in Section::ALL.iter().enumerate() {
-        let y = start + i as f32 * RAIL_STEP;
-        let row = Rect::new(20., y, RAIL_OPEN_W - 40., 72.);
+    let (step, size) = rail_metrics(items.len());
+    let icon = (size * 0.55).round();
+    for (i, s) in items.iter().enumerate() {
+        let y = RAIL_START + i as f32 * step;
+        let row = Rect::new(20., y, RAIL_OPEN_W - 40., size);
         let focused = i == focus;
         if focused {
-            r.rounded(row, 20., TEXT);
+            r.rounded(row, size * 0.28, TEXT);
         } else if *s == section {
-            r.rounded(row, 20., PANEL_HI);
+            r.rounded(row, size * 0.28, PANEL_HI);
         }
         let color = if focused { BG } else { TEXT };
         ctx.icons.draw(
             r,
             s.icon(),
-            Rect::new(row.x + 20., row.y + 16., 40., 40.),
+            Rect::new(row.x + 20., row.y + (size - icon) / 2., icon, icon),
             color,
         );
         widgets::text(
             r,
             row.x + 80.,
-            row.y + 20.,
+            row.y + (size - BODY) / 2. - 4.,
             s.label(),
             BODY,
             Weight::Semibold,

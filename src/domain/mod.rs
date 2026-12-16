@@ -1,8 +1,12 @@
+pub mod adguard;
 pub mod api;
 pub mod arr;
 pub mod connection;
+pub mod dashdot;
 pub mod discover;
+pub mod myspeed;
 pub mod pihole;
+pub mod qbittorrent;
 pub mod radarr;
 pub mod sabnzbd;
 pub mod seerr;

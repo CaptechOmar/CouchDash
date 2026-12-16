@@ -1,0 +1,232 @@
+//! dashdot: server information and live load (CPU, memory, storage, network). dashdot has no
+//! login. Its load endpoints answer in slightly different shapes between versions (a number, a
+//! list of numbers, a list of `{load}` objects), so the readers below accept all of them.
+use super::api::{ApiResult, explain, net, s};
+use crate::core::{
+    config::ServiceConfig,
+    http::{KeyAuth, Transport},
+};
+use serde_json::Value;
+
+const NAME: &str = "dashdot";
+
+/// What the server is: shown once, refreshed rarely.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Info {
+    pub os: String,
+    pub cpu: String,
+    pub cores: i64,
+    pub threads: i64,
+    /// Bytes.
+    pub ram_total: f64,
+    pub storage_total: f64,
+}
+
+/// The current load. Missing readings are `None` (the widget may be switched off in dashdot).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Load {
+    /// Percent, averaged over the cores.
+    pub cpu: Option<f64>,
+    /// Bytes in use.
+    pub ram: Option<f64>,
+    /// Bytes in use, over all disks.
+    pub storage: Option<f64>,
+    /// Bytes per second.
+    pub up: Option<f64>,
+    pub down: Option<f64>,
+}
+
+fn get(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Value> {
+    let r = t.get(c, path, KeyAuth::None).map_err(net)?;
+    if r.status / 100 != 2 || r.looks_like_html() {
+        return Err(explain(&r, NAME));
+    }
+    r.json()
+        .ok_or_else(|| format!("{NAME} sent something that is not JSON"))
+}
+
+/// A number, or the mean of a list, or the `load` of an object.
+fn mean(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::Array(items) => {
+            let values: Vec<f64> = items.iter().filter_map(mean).collect();
+            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+        }
+        Value::Object(o) => o.get("load").and_then(mean),
+        _ => None,
+    }
+}
+
+/// The newest reading of a history list, or the value itself.
+fn latest(v: &Value) -> Option<f64> {
+    match v {
+        Value::Array(items) => items.last().and_then(latest),
+        Value::Object(o) => o.get("load").and_then(latest),
+        Value::Number(n) => n.as_f64(),
+        _ => None,
+    }
+}
+
+/// Used bytes summed over disks.
+fn total(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::Array(items) => {
+            let values: Vec<f64> = items.iter().filter_map(total).collect();
+            (!values.is_empty()).then(|| values.iter().sum())
+        }
+        Value::Object(o) => o.get("load").and_then(total),
+        _ => None,
+    }
+}
+
+fn number(v: &Value, key: &str) -> Option<f64> {
+    v.get(key).and_then(Value::as_f64)
+}
+
+pub fn info(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Info> {
+    let v = get(t, c, "/info")?;
+    if !v.is_object() || (v.get("os").is_none() && v.get("cpu").is_none() && v.get("ram").is_none())
+    {
+        return Err("This address does not look like dashdot".into());
+    }
+    let os = v.get("os").unwrap_or(&Value::Null);
+    let cpu = v.get("cpu").unwrap_or(&Value::Null);
+    let distro = s(os, "distro");
+    let release = s(os, "release");
+    let storage = v
+        .get("storage")
+        .and_then(Value::as_array)
+        .map(|disks| {
+            disks
+                .iter()
+                .map(|d| {
+                    number(d, "size").unwrap_or_else(|| {
+                        d.get("disks")
+                            .and_then(Value::as_array)
+                            .map(|parts| parts.iter().filter_map(|p| number(p, "size")).sum())
+                            .unwrap_or(0.)
+                    })
+                })
+                .sum()
+        })
+        .unwrap_or(0.);
+    let brand = s(cpu, "brand");
+    let model = s(cpu, "model");
+    Ok(Info {
+        os: [distro, release]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+        cpu: [brand, model]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+        cores: cpu.get("cores").and_then(Value::as_i64).unwrap_or(0),
+        threads: cpu.get("threads").and_then(Value::as_i64).unwrap_or(0),
+        ram_total: v
+            .get("ram")
+            .and_then(|r| number(r, "size"))
+            .unwrap_or_default(),
+        storage_total: storage,
+    })
+}
+
+/// Connection test: what the server calls itself.
+pub fn test(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<String> {
+    info(t, c).map(|i| i.os)
+}
+
+/// Each reading is fetched on its own so one switched-off widget does not hide the others. Only
+/// when nothing at all answers is that an error.
+pub fn load(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Load> {
+    let cpu = get(t, c, "/load/cpu");
+    let ram = get(t, c, "/load/ram");
+    let storage = get(t, c, "/load/storage");
+    let network = get(t, c, "/load/network");
+    if let (Err(e), Err(_), Err(_), Err(_)) = (&cpu, &ram, &storage, &network) {
+        return Err(e.clone());
+    }
+    let net = network.ok();
+    let net = net.as_ref().map(|n| match n {
+        Value::Array(items) => items.last().unwrap_or(&Value::Null),
+        other => other,
+    });
+    Ok(Load {
+        cpu: cpu.ok().as_ref().and_then(mean),
+        ram: ram.ok().as_ref().and_then(latest),
+        storage: storage.ok().as_ref().and_then(total),
+        up: net.and_then(|n| number(n, "up")),
+        down: net.and_then(|n| number(n, "down")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::http::Method;
+    use crate::domain::api::fake::{Fake, config};
+
+    #[test]
+    fn reads_info() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/info",
+            200,
+            r#"{"os":{"distro":"Ubuntu","release":"24.04"},
+                "cpu":{"brand":"Intel","model":"i5-10500","cores":6,"threads":12},
+                "ram":{"size":16000000000},
+                "storage":[{"size":1000},{"disks":[{"size":500},{"size":250}]}]}"#,
+        );
+        let i = info(&fake, &config()).unwrap();
+        assert_eq!(i.os, "Ubuntu 24.04");
+        assert_eq!(i.cpu, "Intel i5-10500");
+        assert_eq!((i.cores, i.threads), (6, 12));
+        assert_eq!(i.ram_total, 16e9);
+        assert_eq!(i.storage_total, 1750.);
+    }
+
+    #[test]
+    fn load_accepts_the_different_shapes() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/load/cpu",
+                200,
+                r#"[{"core":0,"load":10},{"core":1,"load":30}]"#,
+            )
+            .on(Method::Get, "/load/ram", 200, "[100, 200, 300]")
+            .on(Method::Get, "/load/storage", 200, "[1000, 500]")
+            .on(Method::Get, "/load/network", 200, r#"{"up":10,"down":20}"#);
+        let l = load(&fake, &config()).unwrap();
+        assert_eq!(l.cpu, Some(20.));
+        assert_eq!(l.ram, Some(300.));
+        assert_eq!(l.storage, Some(1500.));
+        assert_eq!((l.up, l.down), (Some(10.), Some(20.)));
+
+        let other = Fake::new()
+            .on(Method::Get, "/load/cpu", 200, "42.5")
+            .on(Method::Get, "/load/ram", 200, r#"{"load":123}"#)
+            .on(
+                Method::Get,
+                "/load/network",
+                200,
+                r#"[{"up":1,"down":2},{"up":3,"down":4}]"#,
+            );
+        let l = load(&other, &config()).unwrap();
+        assert_eq!(l.cpu, Some(42.5));
+        assert_eq!(l.ram, Some(123.));
+        assert_eq!(l.storage, None, "a missing widget is not an error");
+        assert_eq!((l.up, l.down), (Some(3.), Some(4.)));
+    }
+
+    #[test]
+    fn nothing_answering_is_an_error_and_other_apps_are_recognised() {
+        assert!(load(&Fake::new(), &config()).is_err());
+        let fake = Fake::new().on(Method::Get, "/info", 200, r#"{"hello":1}"#);
+        assert!(test(&fake, &config()).unwrap_err().contains("dashdot"));
+    }
+}

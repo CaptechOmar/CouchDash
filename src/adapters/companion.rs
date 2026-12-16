@@ -64,7 +64,13 @@ pub fn snapshot(settings: &Settings) -> Value {
                 "hasApiKey": !c.api_key.is_empty(),
                 "username": c.username,
                 "hasPassword": !c.password.is_empty(),
-                "secretLabel": if *kind == ServiceKind::Pihole { "App password (v6) or API token (v5)" } else { "API key" },
+                "secretLabel": match kind {
+                    ServiceKind::Pihole => "App password (v6) or API token (v5)",
+                    ServiceKind::Myspeed => "Password (only if you set one)",
+                    _ => "API key",
+                },
+                "usesKey": kind.uses_key(),
+                "ownLogin": kind.own_login(),
             })
         })
         .collect();

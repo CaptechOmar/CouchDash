@@ -114,13 +114,13 @@ function render(state) {
         field("port", "Port", s.port, "number", `Empty for 80/443. Usually ${s.defaultPort}`),
         field("base_url", "Base URL", s.baseUrl, "text", "For example /" + s.key + " (may be empty)")),
       el("label", { className: "check" }, el("input", { type: "checkbox", name: "https", checked: s.https }), "Use HTTPS"),
-      field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Settings → General in the app"),
+      ...(s.usesKey === false ? [] : [field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Settings → General in the app")]),
       el("div", { className: "row" },
-        field("username", "Proxy username (optional)", s.username),
-        field("password", "Proxy password", "", "password", s.hasPassword ? "Saved. Leave empty to keep it." : "")),
+        field("username", s.ownLogin ? "Username" : "Proxy username (optional)", s.username),
+        field("password", s.ownLogin ? "Password" : "Proxy password", "", "password", s.hasPassword ? "Saved. Leave empty to keep it." : "")),
       el("div", { className: "buttons" },
         el("button", { type: "submit", className: "primary", textContent: "Save and test" }),
-        el("button", { type: "button", textContent: "Clear API key", onclick: () => save(s.key, { clear_api_key: true }, false) })));
+        ...(s.usesKey === false ? [] : [el("button", { type: "button", textContent: "Clear API key", onclick: () => save(s.key, { clear_api_key: true }, false) })])));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(form);

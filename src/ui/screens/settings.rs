@@ -20,6 +20,7 @@ pub fn state_color(state: &ConnState) -> crate::graphics::renderer::Color {
 #[derive(Default)]
 pub struct SettingsScreen {
     focus: usize,
+    scroll: widgets::Scroll,
     /// Disk space and health checks from Radarr (0) and Sonarr (1).
     disks: [Loader<Vec<Disk>>; 2],
     health: [Loader<Vec<Health>>; 2],
@@ -299,8 +300,28 @@ impl Screen for SettingsScreen {
             MUTED,
         );
         let w = 1000.;
+        // The list is longer than the screen: it scrolls to keep the focused row in view.
+        let view = 1080. - ROWS_TOP - 30.;
+        let (start, end) = if self.focus <= ACCOUNTS_ROW {
+            (
+                self.focus as f32 * ROW_STEP,
+                (self.focus + 1) as f32 * ROW_STEP,
+            )
+        } else {
+            let below = (ACCOUNTS_ROW + 1) as f32 * ROW_STEP;
+            (below, below + 130.)
+        };
+        self.scroll.follow(start, end, view);
+        self.scroll.step();
+        let shift = self.scroll.offset;
+        r.push_clip(Rect::new(
+            x - 20.,
+            ROWS_TOP - 10.,
+            w + 40.,
+            1080. - ROWS_TOP + 10.,
+        ));
         for (i, kind) in ServiceKind::ALL.iter().enumerate() {
-            let rect = Rect::new(x, ROWS_TOP + i as f32 * ROW_STEP, w, ROW_STEP - 14.);
+            let rect = Rect::new(x, ROWS_TOP + i as f32 * ROW_STEP - shift, w, ROW_STEP - 14.);
             let focused = self.focus == i;
             crate::ui::hit(rect, crate::ui::zone::CONTENT, i);
             widgets::row(r, rect, focused);
@@ -310,6 +331,10 @@ impl Screen for SettingsScreen {
                 ServiceKind::Sonarr => "tv-outline",
                 ServiceKind::Seerr => "sparkles-outline",
                 ServiceKind::Pihole => "shield-checkmark-outline",
+                ServiceKind::Adguard => "shield-outline",
+                ServiceKind::Myspeed => "speedometer-outline",
+                ServiceKind::Dashdot => "server-outline",
+                ServiceKind::Qbittorrent => "download-outline",
             };
             ctx.icons.draw(
                 r,
@@ -362,7 +387,7 @@ impl Screen for SettingsScreen {
         }
         let accounts = Rect::new(
             x,
-            ROWS_TOP + ACCOUNTS_ROW as f32 * ROW_STEP,
+            ROWS_TOP + ACCOUNTS_ROW as f32 * ROW_STEP - shift,
             w,
             ROW_STEP - 14.,
         );
@@ -448,6 +473,7 @@ impl Screen for SettingsScreen {
             w,
             3,
         );
+        r.pop_clip();
 
         let panel_x = x + w + 60.;
         let panel_w = CONTENT.right() - panel_x;
@@ -519,21 +545,26 @@ enum Field {
     Save,
 }
 
-const FIELDS: [Field; 9] = [
-    Field::Enabled,
-    Field::Host,
-    Field::Port,
-    Field::BaseUrl,
-    Field::Https,
-    Field::ApiKey,
-    Field::Username,
-    Field::Password,
-    Field::Save,
-];
+/// The fields a service uses: dashdot, AdGuard Home and qBittorrent have no API key.
+fn fields_for(kind: ServiceKind) -> Vec<Field> {
+    let mut fields = vec![
+        Field::Enabled,
+        Field::Host,
+        Field::Port,
+        Field::BaseUrl,
+        Field::Https,
+    ];
+    if kind.uses_key() {
+        fields.push(Field::ApiKey);
+    }
+    fields.extend([Field::Username, Field::Password, Field::Save]);
+    fields
+}
 
 pub struct ServiceEdit {
     kind: ServiceKind,
     draft: ServiceConfig,
+    fields: Vec<Field>,
     focus: usize,
     edited: Inbox<(usize, String)>,
     scroll: widgets::Scroll,
@@ -544,6 +575,7 @@ impl ServiceEdit {
         Self {
             kind,
             draft,
+            fields: fields_for(kind),
             focus: 0,
             edited: inbox(),
             scroll: widgets::Scroll::default(),
@@ -579,7 +611,10 @@ impl ServiceEdit {
             Field::BaseUrl => "Base URL",
             Field::Https => "HTTPS",
             Field::ApiKey if self.kind == ServiceKind::Pihole => "App password or API token",
+            Field::ApiKey if self.kind == ServiceKind::Myspeed => "Password (optional)",
             Field::ApiKey => "API key",
+            Field::Username if self.kind.own_login() => "Username",
+            Field::Password if self.kind.own_login() => "Password",
             Field::Username => "Proxy username",
             Field::Password => "Proxy password",
             Field::Save => "Save and test",
@@ -596,7 +631,16 @@ impl ServiceEdit {
             Field::ApiKey if self.kind == ServiceKind::Pihole => {
                 "v6: Settings > Web interface/API > App password. v5: API token.".into()
             }
+            Field::ApiKey if self.kind == ServiceKind::Myspeed => {
+                "Only if you set a password in MySpeed. Hold OK to clear.".into()
+            }
             Field::ApiKey => "Settings > General in the app. Hold OK to clear.".into(),
+            Field::Username | Field::Password if self.kind == ServiceKind::Adguard => {
+                "The account you sign in to AdGuard Home with.".into()
+            }
+            Field::Username | Field::Password if self.kind == ServiceKind::Qbittorrent => {
+                "The Web UI login. Leave empty if this TV is allowed in without one.".into()
+            }
             Field::Username | Field::Password => {
                 "Only if your reverse proxy asks for a login.".into()
             }
@@ -608,7 +652,7 @@ impl ServiceEdit {
 impl Screen for ServiceEdit {
     fn point(&mut self, hit: crate::ui::Hit, _ctx: &mut Ctx) -> bool {
         if hit.zone == crate::ui::zone::CONTENT {
-            self.focus = hit.index.min(FIELDS.len() - 1);
+            self.focus = hit.index.min(self.fields.len() - 1);
             return true;
         }
         false
@@ -617,7 +661,7 @@ impl Screen for ServiceEdit {
     fn update(&mut self, _ctx: &mut Ctx) {
         let edited = self.edited.borrow_mut().take();
         if let Some((index, text)) = edited {
-            let patch = match FIELDS[index] {
+            let patch = match self.fields[index] {
                 Field::Host => ServicePatch {
                     host: Some(text),
                     ..Default::default()
@@ -645,7 +689,7 @@ impl Screen for ServiceEdit {
                 _ => ServicePatch::default(),
             };
             patch.apply(&mut self.draft);
-            if FIELDS[index] == Field::Host && !self.draft.host.is_empty() {
+            if self.fields[index] == Field::Host && !self.draft.host.is_empty() {
                 self.draft.enabled = true;
             }
         }
@@ -654,19 +698,19 @@ impl Screen for ServiceEdit {
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
         match key {
             Key::Up => self.focus = self.focus.saturating_sub(1),
-            Key::Down => self.focus = (self.focus + 1).min(FIELDS.len() - 1),
+            Key::Down => self.focus = (self.focus + 1).min(self.fields.len() - 1),
             Key::Back => return Action::Pop,
             // Hold OK on a secret clears it (saved only with "Save and test").
-            Key::Menu if FIELDS[self.focus] == Field::ApiKey => {
+            Key::Menu if self.fields[self.focus] == Field::ApiKey => {
                 self.draft.api_key.clear();
                 return Action::Toast("API key cleared. Save to keep the change.".into());
             }
-            Key::Menu if FIELDS[self.focus] == Field::Password => {
+            Key::Menu if self.fields[self.focus] == Field::Password => {
                 self.draft.password.clear();
                 return Action::Toast("Password cleared. Save to keep the change.".into());
             }
             Key::Ok => {
-                let field = FIELDS[self.focus];
+                let field = self.fields[self.focus];
                 match field {
                     Field::Enabled => self.draft.enabled = !self.draft.enabled,
                     Field::Https => self.draft.https = !self.draft.https,
@@ -735,7 +779,7 @@ impl Screen for ServiceEdit {
         );
         self.scroll.step();
         r.push_clip(Rect::new(x - 20., top - 10., 1240., view + 20.));
-        for (i, field) in FIELDS.iter().enumerate() {
+        for (i, field) in self.fields.iter().enumerate() {
             let y = top + i as f32 * row_h - self.scroll.offset;
             let rect = Rect::new(x, y, 1180., row_h - 16.);
             let focused = i == self.focus;

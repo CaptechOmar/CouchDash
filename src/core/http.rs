@@ -22,6 +22,8 @@ pub enum KeyAuth {
     Bearer,
     /// Trakt's `trakt-api-key` client ID header.
     Trakt,
+    /// MySpeed's optional password, sent as `x-password` (URL-encoded) and `password`.
+    Password,
     None,
 }
 
@@ -31,10 +33,17 @@ pub struct Response {
     pub location: Option<String>,
     pub content_type: String,
     pub basic_challenge: bool,
+    /// `NAME=value` of the first `Set-Cookie` header (qBittorrent's session).
+    pub set_cookie: Option<String>,
     pub body: Vec<u8>,
 }
 
 impl Response {
+    /// The body as text, for the services that answer with a plain string.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).trim().to_owned()
+    }
+
     pub fn json(&self) -> Option<serde_json::Value> {
         serde_json::from_slice(&self.body).ok()
     }
@@ -120,6 +129,15 @@ impl Client {
                     headers.push(("trakt-api-key", config.api_key.clone()));
                     headers.push(("trakt-api-version", "2".into()));
                 }
+                KeyAuth::Password => {
+                    headers.push((
+                        "x-password",
+                        crate::domain::api::query_escape(&config.api_key),
+                    ));
+                    if config.api_key.is_ascii() {
+                        headers.push(("password", config.api_key.clone()));
+                    }
+                }
                 KeyAuth::None => {}
             }
         }
@@ -155,37 +173,86 @@ impl Client {
                     .send(bytes.as_bytes())
             }
         };
-        let mut response = result.map_err(map_error)?;
-        let header = |name: &str| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned)
-        };
-        let location = header("location");
-        let content_type = header("content-type").unwrap_or_default();
-        let basic_challenge =
-            header("www-authenticate").is_some_and(|v| v.to_ascii_lowercase().starts_with("basic"));
-        let status = response.status().as_u16();
-        let mut bytes = Vec::new();
-        response
-            .body_mut()
-            .as_reader()
-            .take(RESPONSE_LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| HttpError::Other(e.to_string()))?;
-        if bytes.len() > RESPONSE_LIMIT {
-            return Err(HttpError::TooLarge);
-        }
-        Ok(Response {
-            status,
-            location,
-            content_type,
-            basic_challenge,
-            body: bytes,
-        })
+        into_response(result.map_err(map_error)?)
     }
+
+    /// A request with extra headers and an optional form body, for qBittorrent's login and
+    /// actions. No API key and no proxy login are added: the caller supplies what is needed.
+    pub fn send_form(
+        &self,
+        method: Method,
+        config: &ServiceConfig,
+        path_and_query: &str,
+        headers: &[(&str, String)],
+        form: Option<&str>,
+    ) -> Result<Response, HttpError> {
+        let url = config
+            .url(path_and_query)
+            .ok_or(HttpError::InvalidAddress)?;
+        let result = match method {
+            Method::Get | Method::Delete => {
+                let mut request = if method == Method::Get {
+                    self.agent.get(&url)
+                } else {
+                    self.agent.delete(&url)
+                };
+                for (name, value) in headers {
+                    request = request.header(*name, value);
+                }
+                request.call()
+            }
+            Method::Post | Method::Put => {
+                let mut request = if method == Method::Post {
+                    self.agent.post(&url)
+                } else {
+                    self.agent.put(&url)
+                };
+                for (name, value) in headers {
+                    request = request.header(*name, value);
+                }
+                request
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .send(form.unwrap_or_default().as_bytes())
+            }
+        };
+        into_response(result.map_err(map_error)?)
+    }
+}
+
+fn into_response(mut response: ureq::http::Response<ureq::Body>) -> Result<Response, HttpError> {
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    };
+    let location = header("location");
+    let content_type = header("content-type").unwrap_or_default();
+    let basic_challenge =
+        header("www-authenticate").is_some_and(|v| v.to_ascii_lowercase().starts_with("basic"));
+    let set_cookie = header("set-cookie")
+        .and_then(|v| v.split(';').next().map(|c| c.trim().to_owned()))
+        .filter(|c| c.contains('='));
+    let status = response.status().as_u16();
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(RESPONSE_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| HttpError::Other(e.to_string()))?;
+    if bytes.len() > RESPONSE_LIMIT {
+        return Err(HttpError::TooLarge);
+    }
+    Ok(Response {
+        status,
+        location,
+        content_type,
+        basic_challenge,
+        set_cookie,
+        body: bytes,
+    })
 }
 
 fn map_error(error: ureq::Error) -> HttpError {
@@ -217,6 +284,16 @@ pub trait Transport: Send + Sync {
         body: Option<&serde_json::Value>,
     ) -> Result<Response, HttpError>;
 
+    /// A request with extra headers and an optional form body (qBittorrent).
+    fn send_form(
+        &self,
+        method: Method,
+        config: &ServiceConfig,
+        path_and_query: &str,
+        headers: &[(&str, String)],
+        form: Option<&str>,
+    ) -> Result<Response, HttpError>;
+
     /// A public image URL (for example a TMDB poster that Seerr links to). No credentials are
     /// sent.
     fn fetch_public(&self, url: &str) -> Result<Vec<u8>, HttpError>;
@@ -241,6 +318,17 @@ impl Transport for Client {
         body: Option<&serde_json::Value>,
     ) -> Result<Response, HttpError> {
         Client::send(self, method, config, path_and_query, auth, body)
+    }
+
+    fn send_form(
+        &self,
+        method: Method,
+        config: &ServiceConfig,
+        path_and_query: &str,
+        headers: &[(&str, String)],
+        form: Option<&str>,
+    ) -> Result<Response, HttpError> {
+        Client::send_form(self, method, config, path_and_query, headers, form)
     }
 
     fn fetch_public(&self, url: &str) -> Result<Vec<u8>, HttpError> {
@@ -308,6 +396,18 @@ impl Transport for LiveTransport {
             &self.normal
         };
         Client::send(client, method, config, path_and_query, auth, body)
+    }
+
+    fn send_form(
+        &self,
+        method: Method,
+        config: &ServiceConfig,
+        path_and_query: &str,
+        headers: &[(&str, String)],
+        form: Option<&str>,
+    ) -> Result<Response, HttpError> {
+        self.normal
+            .send_form(method, config, path_and_query, headers, form)
     }
 
     fn fetch_public(&self, url: &str) -> Result<Vec<u8>, HttpError> {

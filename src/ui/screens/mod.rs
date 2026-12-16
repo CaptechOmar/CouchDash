@@ -1,10 +1,14 @@
 //! One module per section, plus pieces they share.
 pub mod about;
+pub mod adguard;
 pub mod calendar;
 pub mod common;
 pub mod dashboard;
+pub mod dashdot;
+pub mod myspeed;
 pub mod online;
 pub mod pihole;
+pub mod qbittorrent;
 pub mod radarr;
 pub mod sabnzbd;
 pub mod search;
@@ -12,6 +16,7 @@ pub mod seerr;
 pub mod settings;
 pub mod sites;
 pub mod sonarr;
+pub mod stats;
 
 use super::{Screen, app::Section};
 
@@ -26,5 +31,9 @@ pub fn make(section: Section) -> Box<dyn Screen> {
         Section::Calendar => Box::new(calendar::Calendar::default()),
         Section::Pihole => Box::new(pihole::Pihole::default()),
         Section::Sites => Box::new(sites::Sites::default()),
+        Section::Adguard => Box::new(adguard::Adguard::default()),
+        Section::Myspeed => Box::new(myspeed::Myspeed::default()),
+        Section::Dashdot => Box::new(dashdot::Dashdot::default()),
+        Section::Qbittorrent => Box::new(qbittorrent::Qbittorrent::default()),
     }
 }

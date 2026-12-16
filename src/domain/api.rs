@@ -61,7 +61,7 @@ pub fn send_json(
     body: Option<&Value>,
     name: &str,
 ) -> ApiResult<Value> {
-    if !config.configured() {
+    if !config.enabled || config.base().is_none() {
         return Err(format!("{name} is not set up"));
     }
     let response = t.send(method, config, path, auth, body).map_err(net)?;
@@ -168,6 +168,7 @@ pub mod fake {
     #[derive(Default)]
     pub struct Fake {
         routes: Vec<(Method, String, u16, String)>,
+        cookies: Vec<(String, String)>,
         pub calls: Mutex<Vec<(Method, String, Option<Value>)>>,
     }
 
@@ -179,6 +180,12 @@ pub mod fake {
         pub fn on(mut self, method: Method, path: &str, status: u16, body: &str) -> Self {
             self.routes
                 .push((method, path.to_owned(), status, body.to_owned()));
+            self
+        }
+
+        /// Answers to requests whose path starts with `path` also set this session cookie.
+        pub fn cookie(mut self, path: &str, cookie: &str) -> Self {
+            self.cookies.push((path.to_owned(), cookie.to_owned()));
             self
         }
 
@@ -210,16 +217,40 @@ pub mod fake {
                 .iter()
                 .filter(|(m, p, _, _)| *m == method && path.starts_with(p.as_str()))
                 .max_by_key(|(_, p, _, _)| p.len());
+            let set_cookie = self
+                .cookies
+                .iter()
+                .find(|(p, _)| path.starts_with(p.as_str()))
+                .map(|(_, c)| c.clone());
             match route {
                 Some((_, _, status, body)) => Ok(Response {
                     status: *status,
                     location: None,
                     content_type: "application/json".into(),
                     basic_challenge: false,
+                    set_cookie: set_cookie.clone(),
                     body: body.as_bytes().to_vec(),
                 }),
                 None => Err(HttpError::ConnectionFailed),
             }
+        }
+
+        fn send_form(
+            &self,
+            method: Method,
+            config: &ServiceConfig,
+            path: &str,
+            headers: &[(&str, String)],
+            form: Option<&str>,
+        ) -> Result<Response, HttpError> {
+            let cookie = headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("cookie"))
+                .map(|(_, v)| v.as_str())
+                .unwrap_or_default();
+            let note = format!("{}|{cookie}", form.unwrap_or_default());
+            let body = serde_json::Value::String(note);
+            self.send(method, config, path, KeyAuth::None, Some(&body))
         }
 
         fn fetch_public(&self, _url: &str) -> Result<Vec<u8>, HttpError> {
