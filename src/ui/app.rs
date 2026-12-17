@@ -29,12 +29,23 @@ pub enum Section {
     Sonarr,
     Seerr,
     Pihole,
+    Nzbget,
+    Qbittorrent,
+    Prowlarr,
+    Tautulli,
+    Bazarr,
+    Transmission,
+    Deluge,
+    UptimeKuma,
+    Dashdot,
+    Myspeed,
+    Adguard,
     Sites,
     Settings,
 }
 
 impl Section {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 20] = [
         Self::Dashboard,
         Self::Calendar,
         Self::Sabnzbd,
@@ -42,6 +53,17 @@ impl Section {
         Self::Sonarr,
         Self::Seerr,
         Self::Pihole,
+        Self::Nzbget,
+        Self::Qbittorrent,
+        Self::Prowlarr,
+        Self::Tautulli,
+        Self::Bazarr,
+        Self::Transmission,
+        Self::Deluge,
+        Self::UptimeKuma,
+        Self::Dashdot,
+        Self::Myspeed,
+        Self::Adguard,
         Self::Sites,
         Self::Settings,
     ];
@@ -51,6 +73,17 @@ impl Section {
             Self::Dashboard => "Dashboard",
             Self::Calendar => "Calendar",
             Self::Pihole => "Pi-hole",
+            Self::Nzbget => "NZBGet",
+            Self::Qbittorrent => "qBittorrent",
+            Self::Prowlarr => "Prowlarr",
+            Self::Tautulli => "Tautulli",
+            Self::Bazarr => "Bazarr",
+            Self::Transmission => "Transmission",
+            Self::Deluge => "Deluge",
+            Self::UptimeKuma => "Uptime Kuma",
+            Self::Dashdot => "dashdot",
+            Self::Myspeed => "MySpeed",
+            Self::Adguard => "AdGuard Home",
             Self::Sites => "My sites",
             Self::Sabnzbd => "SABnzbd",
             Self::Radarr => "Radarr",
@@ -65,6 +98,17 @@ impl Section {
             Self::Dashboard => "home-outline",
             Self::Calendar => "calendar-outline",
             Self::Pihole => "shield-checkmark-outline",
+            Self::Nzbget => "download-outline",
+            Self::Qbittorrent => "swap-vertical-outline",
+            Self::Prowlarr => "search-outline",
+            Self::Tautulli => "eye-outline",
+            Self::Bazarr => "chatbubble-ellipses-outline",
+            Self::Transmission => "arrow-down-outline",
+            Self::Deluge => "flash-outline",
+            Self::UptimeKuma => "pulse-outline",
+            Self::Dashdot => "server-outline",
+            Self::Myspeed => "speedometer-outline",
+            Self::Adguard => "shield-outline",
             Self::Sites => "globe-outline",
             Self::Sabnzbd => "cloud-download-outline",
             Self::Radarr => "film-outline",
@@ -77,6 +121,45 @@ impl Section {
     fn index(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
+
+    /// The service a screen belongs to, `None` for the built-in sections.
+    pub fn service(self) -> Option<ServiceKind> {
+        match self {
+            Self::Sabnzbd => Some(ServiceKind::Sabnzbd),
+            Self::Radarr => Some(ServiceKind::Radarr),
+            Self::Sonarr => Some(ServiceKind::Sonarr),
+            Self::Seerr => Some(ServiceKind::Seerr),
+            Self::Pihole => Some(ServiceKind::Pihole),
+            Self::Nzbget => Some(ServiceKind::Nzbget),
+            Self::Qbittorrent => Some(ServiceKind::Qbittorrent),
+            Self::Prowlarr => Some(ServiceKind::Prowlarr),
+            Self::Tautulli => Some(ServiceKind::Tautulli),
+            Self::Bazarr => Some(ServiceKind::Bazarr),
+            Self::Transmission => Some(ServiceKind::Transmission),
+            Self::Deluge => Some(ServiceKind::Deluge),
+            Self::UptimeKuma => Some(ServiceKind::UptimeKuma),
+            Self::Dashdot => Some(ServiceKind::Dashdot),
+            Self::Myspeed => Some(ServiceKind::Myspeed),
+            Self::Adguard => Some(ServiceKind::Adguard),
+            _ => None,
+        }
+    }
+
+    /// The menu entries: only services in use (see `Settings::in_use`), and My sites only
+    /// once switched on.
+    pub fn rail(settings: &Settings) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|s| s.service().is_none_or(|k| settings.in_use(k)))
+            .filter(|s| *s != Self::Sites || settings.sites_enabled)
+            .collect()
+    }
+}
+
+/// Spacing and tile size of the menu entries: they shrink when more apps are enabled.
+fn rail_metrics(count: usize) -> (f32, f32) {
+    let step = RAIL_STEP.min((1080. - RAIL_START - 20.) / count.max(1) as f32);
+    (step, 72f32.min(step - 18.))
 }
 
 pub struct App {
@@ -91,8 +174,10 @@ pub struct App {
     stack: Vec<Box<dyn Screen>>,
     toasts: Vec<(String, f64)>,
     companion: Option<Companion>,
-    conn: [ConnState; 5],
-    tests: [Option<Ticket<ConnState>>; 5],
+    /// The keyboard's typing-only phone page, separate from the setup page.
+    typing: Option<Companion>,
+    conn: [ConnState; ServiceKind::ALL.len()],
+    tests: [Option<Ticket<ConnState>>; ServiceKind::ALL.len()],
     time: f64,
     exit_armed: f64,
     pub quit: bool,
@@ -117,6 +202,7 @@ impl App {
             stack: Vec::new(),
             toasts: Vec::new(),
             companion: None,
+            typing: None,
             conn: std::array::from_fn(|_| ConnState::NotConfigured),
             tests: Default::default(),
             time: 0.,
@@ -177,13 +263,26 @@ impl App {
             }
             Action::Toast(message) => self.toast(message),
             Action::SaveSettings(settings) => self.save(*settings),
-            Action::FocusRail => self.rail = Some(self.section.index()),
+            Action::FocusRail => {
+                self.rail = Some(
+                    Section::rail(&self.settings)
+                        .iter()
+                        .position(|s| *s == self.section)
+                        .unwrap_or(0),
+                )
+            }
             Action::Go(section) => {
                 self.stack.clear();
                 self.section = section;
                 self.rail = None;
             }
             Action::StartPhone => self.start_phone(),
+            Action::StartTyping => self.start_typing(),
+            Action::StopTyping => {
+                if let Some(typing) = self.typing.take() {
+                    typing.stop();
+                }
+            }
             Action::Test(kind) => self.test(kind),
             Action::Many(actions) => {
                 for action in actions {
@@ -191,6 +290,23 @@ impl App {
                 }
             }
         }
+    }
+
+    fn start_typing(&mut self) {
+        if self.typing.as_ref().is_some_and(Companion::running) {
+            return;
+        }
+        match Companion::start_typing() {
+            Ok(companion) => self.typing = Some(companion),
+            Err(error) => self.toast(error),
+        }
+    }
+
+    pub fn typing_url(&self) -> Option<&str> {
+        self.typing
+            .as_ref()
+            .filter(|c| c.running())
+            .map(|c| c.url.as_str())
     }
 
     fn start_phone(&mut self) {
@@ -224,6 +340,7 @@ impl App {
             .as_ref()
             .filter(|c| c.running())
             .map(|c| c.url.clone());
+        let typing = self.typing_url().map(str::to_owned);
         let Self {
             settings,
             jobs,
@@ -243,6 +360,7 @@ impl App {
             icons,
             time: *time,
             phone: phone.as_deref(),
+            typing: typing.as_deref(),
             conn,
         };
         let screen: &mut dyn Screen = match stack.last_mut() {
@@ -285,9 +403,13 @@ impl App {
         {
             match key {
                 Key::Up => self.rail = Some(focus.saturating_sub(1)),
-                Key::Down => self.rail = Some((focus + 1).min(Section::ALL.len() - 1)),
+                Key::Down => {
+                    let last = Section::rail(&self.settings).len() - 1;
+                    self.rail = Some((focus + 1).min(last));
+                }
                 Key::Ok | Key::Right => {
-                    self.section = Section::ALL[focus];
+                    let list = Section::rail(&self.settings);
+                    self.section = list[focus.min(list.len() - 1)];
                     self.rail = None;
                 }
                 Key::Back => {
@@ -406,11 +528,30 @@ impl App {
                 }
             }
         }
+        // Text from the keyboard's search page goes to the top screen, like the setup page's.
+        let typed: Vec<String> = self
+            .typing
+            .as_ref()
+            .map(|t| {
+                t.events()
+                    .into_iter()
+                    .filter_map(|e| match e {
+                        Event::Typed(text) => Some(text),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for text in typed {
+            let action = self.with_top(|screen, ctx| screen.typed(&text, ctx));
+            self.apply(action);
+        }
         // Keep the visible section fresh even under an overlay, plus the top screen.
         let section = self.section;
         self.section_screen();
         {
             let phone = self.phone_url().map(str::to_owned);
+            let typing = self.typing_url().map(str::to_owned);
             let Self {
                 settings,
                 jobs,
@@ -429,6 +570,7 @@ impl App {
                 icons,
                 time: *time,
                 phone: phone.as_deref(),
+                typing: typing.as_deref(),
                 conn,
             };
             if let Some(screen) = sections[section.index()].as_mut() {
@@ -445,6 +587,7 @@ impl App {
         self.images.frame(&mut self.jobs, r);
         self.section_screen();
         let phone = self.phone_url().map(str::to_owned);
+        let typing = self.typing_url().map(str::to_owned);
         let section = self.section;
         let rail = self.rail;
         let Self {
@@ -466,29 +609,41 @@ impl App {
             icons,
             time: *time,
             phone: phone.as_deref(),
+            typing: typing.as_deref(),
             conn,
         };
         let first = stack.iter().rposition(|s| !s.overlay());
-        draw_rail(r, &ctx, section, rail, stack.is_empty());
+        let list = Section::rail(ctx.settings);
+        draw_rail(r, &ctx, &list, section, rail, stack.is_empty());
         // Only the top screen keeps pointer targets, so each draw starts a fresh list.
+        // Screens are drawn lifted; pop-ups (menus, keyboards) are centred and are not.
+        let lift = |r: &mut Renderer, on: bool| {
+            let dy = if on { -LIFT } else { 0. };
+            r.set_offset_y(dy);
+            super::set_hit_offset(dy);
+        };
         if first.is_none()
             && let Some(screen) = sections[section.index()].as_mut()
         {
             super::clear_hits();
+            lift(r, true);
             screen.draw(r, &mut ctx);
         }
         for screen in &mut stack[first.unwrap_or(0)..] {
             super::clear_hits();
+            lift(r, !screen.overlay());
             screen.draw(r, &mut ctx);
         }
+        lift(r, false);
         if rail.is_some() && stack.is_empty() {
-            draw_rail_open(r, &ctx, section, rail.unwrap_or(0));
+            draw_rail_open(r, &ctx, &list, section, rail.unwrap_or(0));
         }
         if stack.is_empty() {
             let width = if rail.is_some() { RAIL_OPEN_W } else { RAIL_W };
-            for i in 0..Section::ALL.len() {
+            let (step, _) = rail_metrics(list.len());
+            for i in 0..list.len() {
                 super::hit(
-                    Rect::new(0., RAIL_START - 8. + i as f32 * RAIL_STEP, width, RAIL_STEP),
+                    Rect::new(0., RAIL_START - 8. + i as f32 * step, width, step),
                     super::zone::RAIL,
                     i,
                 );
@@ -530,16 +685,24 @@ impl App {
 const RAIL_START: f32 = 136.;
 const RAIL_STEP: f32 = 93.;
 
-fn draw_rail(r: &mut Renderer, ctx: &Ctx, section: Section, rail: Option<usize>, active: bool) {
+fn draw_rail(
+    r: &mut Renderer,
+    ctx: &Ctx,
+    list: &[Section],
+    section: Section,
+    rail: Option<usize>,
+    active: bool,
+) {
+    let (step, size) = rail_metrics(list.len());
     r.fill(Rect::new(0., 0., RAIL_W, 1080.), RAIL);
     ctx.icons
         .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
     let start = RAIL_START;
-    for (i, s) in Section::ALL.iter().enumerate() {
-        let y = start + i as f32 * RAIL_STEP;
+    for (i, s) in list.iter().enumerate() {
+        let y = start + i as f32 * step;
         let selected = *s == section;
         let focused = active && rail == Some(i);
-        let tile = Rect::new(24., y, 72., 72.);
+        let tile = Rect::new(24., y, size, size);
         if selected {
             r.rounded(tile, 20., PANEL_HI);
         }
@@ -547,27 +710,38 @@ fn draw_rail(r: &mut Renderer, ctx: &Ctx, section: Section, rail: Option<usize>,
             widgets::focus_ring(r, tile, 20.);
         }
         let color = if selected || focused { TEXT } else { MUTED };
-        ctx.icons.draw(r, s.icon(), tile.inset(18.), color);
+        ctx.icons.draw(r, s.icon(), tile.inset(size / 4.), color);
         if selected {
-            r.rounded(Rect::new(0., y + 16., 5., 40.), 2.5, ACCENT);
+            r.rounded(Rect::new(0., y + size / 4.5, 5., size * 0.55), 2.5, ACCENT);
         }
     }
 }
 
 /// The expanded rail with labels, shown while it has focus.
-fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, section: Section, focus: usize) {
-    r.gradient(
-        Rect::new(0., 0., RAIL_OPEN_W + 200., 1080.),
-        0.,
-        BG.alpha(0.96),
-        BG.alpha(0.96),
-    );
+fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, list: &[Section], section: Section, focus: usize) {
+    let (step, size) = rail_metrics(list.len());
+    // A shade beside the open menu that fades out, so no hard-edged box is left over the screen.
+    const FADE: f32 = 260.;
+    const STRIPS: usize = 26;
+    for i in 0..STRIPS {
+        let t = i as f32 / STRIPS as f32;
+        let a = 0.92 * (1. - t) * (1. - t);
+        r.fill(
+            Rect::new(
+                RAIL_OPEN_W + t * FADE,
+                0.,
+                FADE / STRIPS as f32 + 0.5,
+                1080.,
+            ),
+            BG.alpha(a),
+        );
+    }
     r.fill(Rect::new(0., 0., RAIL_OPEN_W, 1080.), RAIL);
     widgets::text(r, 40., 56., "BrewDash", H2, Weight::Semibold, TEXT);
     let start = RAIL_START;
-    for (i, s) in Section::ALL.iter().enumerate() {
-        let y = start + i as f32 * RAIL_STEP;
-        let row = Rect::new(20., y, RAIL_OPEN_W - 40., 72.);
+    for (i, s) in list.iter().enumerate() {
+        let y = start + i as f32 * step;
+        let row = Rect::new(20., y, RAIL_OPEN_W - 40., size);
         let focused = i == focus;
         if focused {
             r.rounded(row, 20., TEXT);
@@ -578,13 +752,13 @@ fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, section: Section, focus: usize) {
         ctx.icons.draw(
             r,
             s.icon(),
-            Rect::new(row.x + 20., row.y + 16., 40., 40.),
+            Rect::new(row.x + 20., row.y + (size - 40.) / 2., 40., 40.),
             color,
         );
         widgets::text(
             r,
             row.x + 80.,
-            row.y + 20.,
+            row.y + (size - 32.) / 2.,
             s.label(),
             BODY,
             Weight::Semibold,
@@ -615,10 +789,9 @@ mod tests {
         app.key(Key::Back);
         assert_eq!(
             app.current().1,
-            Some(8),
-            "Back from a section focuses the rail"
+            Some(7),
+            "Back from a section focuses the rail (My sites is off by default)"
         );
-        app.key(Key::Up);
         app.key(Key::Up);
         app.key(Key::Up);
         app.key(Key::Ok);
@@ -636,7 +809,7 @@ mod tests {
     fn settings_opens_the_about_page_beside_phone_setup() {
         let mut app = app();
         app.apply(Action::Go(Section::Settings));
-        for _ in 0..6 {
+        for _ in 0..7 {
             app.key(Key::Down);
         }
         app.key(Key::Right);
@@ -645,6 +818,68 @@ mod tests {
         app.key(Key::Back);
         assert_eq!(app.depth(), 0);
         assert_eq!(app.current(), (Section::Settings, None));
+    }
+
+    #[test]
+    fn enabled_extra_apps_join_the_settings_list() {
+        let mut app = app();
+        app.settings.nzbget.enabled = true;
+        app.settings.deluge.enabled = true;
+        app.apply(Action::Go(Section::Settings));
+        // Five core services, NZBGet, Deluge, Online lists, More services, phone: ten rows.
+        for _ in 0..9 {
+            app.key(Key::Down);
+        }
+        app.key(Key::Right);
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 1, "About is still Right of the phone button");
+        app.key(Key::Back);
+        for _ in 0..4 {
+            app.key(Key::Up);
+        }
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 1, "the sixth row opens an app's settings");
+        app.key(Key::Back);
+        assert_eq!(app.depth(), 0);
+    }
+
+    #[test]
+    fn about_opens_the_licence_list_and_a_licence_text() {
+        let mut app = app();
+        app.apply(Action::Go(Section::Settings));
+        for _ in 0..7 {
+            app.key(Key::Down);
+        }
+        app.key(Key::Right);
+        app.key(Key::Ok);
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 2, "the licence list opens over About");
+        app.key(Key::Down);
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 3, "a licence text opens over the list");
+        app.key(Key::Down);
+        app.key(Key::PageDown);
+        app.key(Key::Back);
+        app.key(Key::Back);
+        assert_eq!(app.depth(), 1, "Back returns to About");
+        app.key(Key::Left);
+        assert_eq!(app.depth(), 0);
+    }
+
+    #[test]
+    fn an_app_joins_the_rail_only_once_it_is_enabled() {
+        let mut app = app();
+        assert!(!Section::rail(&app.settings).contains(&Section::Nzbget));
+        app.settings.nzbget.enabled = true;
+        let list = Section::rail(&app.settings);
+        assert!(list.contains(&Section::Nzbget));
+        assert_eq!(list.last(), Some(&Section::Settings));
+        app.apply(Action::Go(Section::Nzbget));
+        app.apply(Action::FocusRail);
+        assert_eq!(
+            app.current().1,
+            list.iter().position(|s| *s == Section::Nzbget)
+        );
     }
 
     #[test]

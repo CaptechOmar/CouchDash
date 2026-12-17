@@ -106,6 +106,7 @@ function render(state) {
     const result = (state.results || {})[s.key];
     const status = el("span", { className: "state" + (result ? (result.ok ? " ok" : " bad") : ""), textContent: result ? result.label : (s.enabled ? "Enabled" : "Off") });
     status.dataset.key = s.key;
+    const login = s.auth === "login";
     const form = el("form");
     form.append(
       el("label", { className: "check" }, el("input", { type: "checkbox", name: "enabled", checked: s.enabled }), "Enabled"),
@@ -114,13 +115,16 @@ function render(state) {
         field("port", "Port", s.port, "number", `Empty for 80/443. Usually ${s.defaultPort}`),
         field("base_url", "Base URL", s.baseUrl, "text", "For example /" + s.key + " (may be empty)")),
       el("label", { className: "check" }, el("input", { type: "checkbox", name: "https", checked: s.https }), "Use HTTPS"),
-      field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Settings → General in the app"),
+      ...(login ? [] : [field("api_key", s.secretLabel || "API key", "", "password", s.hasApiKey ? `Saved (${s.apiKey}). Leave empty to keep it.` : "Settings → General in the app")]),
       el("div", { className: "row" },
-        field("username", "Proxy username (optional)", s.username),
-        field("password", "Proxy password", "", "password", s.hasPassword ? "Saved. Leave empty to keep it." : "")),
+        field("username", login ? "Username" : "Proxy username (optional)", s.username),
+        field("password", login ? "Password" : "Proxy password", "", "password", s.hasPassword ? "Saved. Leave empty to keep it." : "")),
+      ...(login && s.proxyLogin ? [el("div", { className: "row" },
+        field("proxy_username", "Proxy username (optional)", s.proxyUsername, "text", "Only if a reverse proxy asks for a login"),
+        field("proxy_password", "Proxy password", "", "password", s.hasProxyPassword ? "Saved. Leave empty to keep it." : ""))] : []),
       el("div", { className: "buttons" },
         el("button", { type: "submit", className: "primary", textContent: "Save and test" }),
-        el("button", { type: "button", textContent: "Clear API key", onclick: () => save(s.key, { clear_api_key: true }, false) })));
+        ...(login ? [] : [el("button", { type: "button", textContent: "Clear API key", onclick: () => save(s.key, { clear_api_key: true }, false) })])));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const data = new FormData(form);
@@ -134,6 +138,10 @@ function render(state) {
       };
       if (data.get("api_key")) patch.api_key = data.get("api_key");
       if (data.get("password")) patch.password = data.get("password");
+      if (login && s.proxyLogin) {
+        patch.proxy_username = data.get("proxy_username");
+        if (data.get("proxy_password")) patch.proxy_password = data.get("proxy_password");
+      }
       save(s.key, patch, true);
     });
     root.append(el("details", { open: !s.host }, el("summary", {}, el("span", {}, el("b", { textContent: s.name }), " ", el("small", { textContent: s.tagline })), status), form));

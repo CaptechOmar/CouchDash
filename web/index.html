@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BrewDash demo</title>
+  <meta name="description" content="Try BrewDash, a webOS dashboard for a home media stack, in your browser. All data is invented.">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <header>
+    <h1>BrewDash <span class="tag">browser demo</span></h1>
+    <p>The real app compiled to WebAssembly, running on <strong>invented data</strong>. Nothing connects to a real server, and nothing you change is kept.</p>
+  </header>
+
+  <main>
+    <div class="tv">
+      <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+      <div id="status" class="status">Loading…</div>
+    </div>
+    <p class="badge">DEMO · every title, number and poster here is invented</p>
+
+    <aside class="remote" aria-label="On-screen remote">
+      <div class="dpad">
+        <button data-key="ArrowUp" class="up" aria-label="Up">▲</button>
+        <button data-key="ArrowLeft" class="left" aria-label="Left">◀</button>
+        <button data-key="Enter" class="ok" aria-label="OK (hold for options)">OK</button>
+        <button data-key="ArrowRight" class="right" aria-label="Right">▶</button>
+        <button data-key="ArrowDown" class="down" aria-label="Down">▼</button>
+      </div>
+      <div class="row">
+        <button data-key="Escape">Back</button>
+        <button data-key="Tab">Options</button>
+      </div>
+      <div class="row">
+        <button data-key="PageUp">Page ▲</button>
+        <button data-key="PageDown">Page ▼</button>
+      </div>
+    </aside>
+  </main>
+
+  <section class="keys">
+    <h2>Keyboard</h2>
+    <ul>
+      <li><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> move focus (the TV remote's D-pad)</li>
+      <li><kbd>Enter</kbd> OK; hold it to open options</li>
+      <li><kbd>Esc</kbd> back · <kbd>Tab</kbd> options · <kbd>PgUp</kbd>/<kbd>PgDn</kbd> page</li>
+      <li>Mouse: point and click, like the Magic Remote; the wheel scrolls</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Phone setup and opening local sites need a real TV, so they only show a note here.</p>
+    <p>This product uses the TMDB API but is not endorsed or certified by TMDB. Titles, posters and numbers in this demo are invented.</p>
+  </footer>
+
+  <script type="module" src="demo.js"></script>
+</body>
+</html>

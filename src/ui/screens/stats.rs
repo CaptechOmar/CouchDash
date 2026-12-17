@@ -1,0 +1,247 @@
+//! Drawing pieces shared by the monitoring screens: the status pill, rolling charts and gauges.
+//! The layout of these pieces follows the CouchDash fork (see NOTICE).
+use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
+use crate::ui::{Ctx, theme::*, widgets};
+
+/// The rounded status pill in the top right corner. Returns its left edge.
+pub fn pill(r: &mut Renderer, label: &str, color: Color) -> f32 {
+    let pill_w = r.measure(label, BODY, Weight::Semibold) + 56.;
+    let pill = Rect::new(CONTENT.right() - pill_w, TOP + 20., pill_w, 56.);
+    r.rounded(pill, 28., color.alpha(0.18));
+    r.rounded(Rect::new(pill.x + 20., pill.y + 22., 12., 12.), 6., color);
+    widgets::text(
+        r,
+        pill.x + 42.,
+        pill.y + 13.,
+        label,
+        BODY,
+        Weight::Semibold,
+        color,
+    );
+    pill.x
+}
+
+/// A filled area of thin columns for a rolling history, scaled to `max` (or its own peak when
+/// `max` is `None`).
+pub fn area_chart(r: &mut Renderer, area: Rect, values: &[f64], max: Option<f64>, color: Color) {
+    r.fill(Rect::new(area.x, area.bottom(), area.w, 1.), TRACK);
+    if values.is_empty() {
+        return;
+    }
+    let max = max.unwrap_or_else(|| values.iter().copied().fold(1., f64::max)) as f32;
+    let slot = area.w / values.len().max(2) as f32;
+    let start = area.right() - slot * values.len() as f32;
+    for (i, v) in values.iter().enumerate() {
+        let h = (area.h * (*v as f32 / max.max(1.)).clamp(0., 1.)).max(2.);
+        r.fill(
+            Rect::new(
+                start + i as f32 * slot,
+                area.bottom() - h,
+                (slot - 1.).max(1.),
+                h,
+            ),
+            color.alpha(0.75),
+        );
+    }
+}
+
+/// One labelled gauge: the name on the left, a bar, and the reading on the right.
+#[allow(clippy::too_many_arguments)]
+pub fn gauge_row(
+    r: &mut Renderer,
+    x: f32,
+    y: f32,
+    w: f32,
+    label: &str,
+    fraction: f64,
+    value: &str,
+    color: Color,
+) {
+    let label_w = (w * 0.3).min(260.);
+    let value_w = 150.;
+    widgets::fitted(r, x, y, label, SMALL, Weight::Regular, MUTED, label_w);
+    let bar = Rect::new(
+        x + label_w + 16.,
+        y + 8.,
+        (w - label_w - value_w - 32.).max(20.),
+        14.,
+    );
+    r.rounded(bar, bar.h / 2., TRACK);
+    let fill = (bar.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { bar.h } else { 0. });
+    if fill > 0. {
+        r.rounded(Rect::new(bar.x, bar.y, fill, bar.h), bar.h / 2., color);
+    }
+    widgets::text_right(r, x + w, y, value, SMALL, Weight::Semibold, TEXT);
+}
+
+/// A row of big-number tiles across the content width, starting at `y`.
+pub fn tiles(r: &mut Renderer, y: f32, items: &[(String, &str, Color)]) {
+    let n = items.len().max(1) as f32;
+    let w = (CONTENT.w - (n - 1.) * 20.) / n;
+    for (i, (value, label, color)) in items.iter().enumerate() {
+        let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
+        r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+        widgets::fitted(
+            r,
+            rect.x + 26.,
+            rect.y + 18.,
+            value,
+            H2,
+            Weight::Semibold,
+            *color,
+            w - 40.,
+        );
+        widgets::fitted(
+            r,
+            rect.x + 26.,
+            rect.y + 66.,
+            label,
+            SMALL,
+            Weight::Regular,
+            MUTED,
+            w - 40.,
+        );
+    }
+}
+
+/// How far a chart has grown in, 0 to 1: charts rise from the baseline when a screen opens.
+pub fn grow(opened_at: f64, now: f64) -> f32 {
+    let t = ((now - opened_at) / 0.6).clamp(0., 1.) as f32;
+    1. - (1. - t).powi(3)
+}
+
+/// Side by side bars, one series per colour, for values that are not parts of each other.
+pub fn grouped_bars(
+    r: &mut Renderer,
+    area: Rect,
+    series: &[(Color, Vec<f64>)],
+    grow: f32,
+    label: impl Fn(usize) -> Option<String>,
+) {
+    let len = series.iter().map(|s| s.1.len()).max().unwrap_or(0);
+    if len == 0 {
+        return;
+    }
+    let plot = Rect::new(area.x, area.y, area.w, area.h - 34.);
+    let max = series
+        .iter()
+        .flat_map(|s| s.1.iter().copied())
+        .fold(1., f64::max) as f32;
+    let slot = plot.w / len as f32;
+    let each = slot * 0.8 / series.len() as f32;
+    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    for i in 0..len {
+        let x = plot.x + i as f32 * slot + slot * 0.1;
+        for (n, (color, values)) in series.iter().enumerate() {
+            let h = plot.h * values.get(i).copied().unwrap_or(0.) as f32 / max * grow;
+            if h > 0.5 {
+                r.rounded(
+                    Rect::new(x + n as f32 * each, plot.bottom() - h, each - 1., h),
+                    2f32.min(h / 2.),
+                    *color,
+                );
+            }
+        }
+        if let Some(text) = label(i) {
+            widgets::text(r, x, plot.bottom() + 8., &text, 18., Weight::Regular, MUTED);
+        }
+    }
+}
+
+/// A small caption left of the pill (an API or app version).
+pub fn caption(r: &mut Renderer, right: f32, text: &str) {
+    widgets::text_right(
+        r,
+        right - 24.,
+        TOP + 33.,
+        text,
+        SMALL,
+        Weight::Regular,
+        FAINT,
+    );
+}
+
+/// A card listing the top `rows` names with their counts.
+#[allow(clippy::too_many_arguments)]
+pub fn top_list(
+    r: &mut Renderer,
+    ctx: &Ctx,
+    rect: Rect,
+    icon: &str,
+    from: &str,
+    title: &str,
+    items: &[(String, i64)],
+    rows: usize,
+) {
+    let body = widgets::card(r, ctx.icons, rect, icon, from, title);
+    let step = ((rect.bottom() - body - 14.) / rows as f32).clamp(30., 44.);
+    for (i, (name, count)) in items.iter().take(rows).enumerate() {
+        let y = body - 6. + i as f32 * step;
+        widgets::fitted(
+            r,
+            rect.x + 30.,
+            y,
+            name,
+            SMALL,
+            Weight::Regular,
+            TEXT,
+            rect.w - 190.,
+        );
+        widgets::text_right(
+            r,
+            rect.right() - 30.,
+            y,
+            &count.to_string(),
+            SMALL,
+            Weight::Semibold,
+            MUTED,
+        );
+    }
+    if items.is_empty() {
+        widgets::text(
+            r,
+            rect.x + 30.,
+            body - 6.,
+            "Nothing yet",
+            SMALL,
+            Weight::Regular,
+            FAINT,
+        );
+    }
+}
+
+/// Bars of `(all, part)` with the part drawn in front, for example all queries and the blocked
+/// share. `label` names the bars that get a caption underneath.
+pub fn overlay_bars(
+    r: &mut Renderer,
+    area: Rect,
+    data: &[(f64, f64)],
+    colors: (Color, Color),
+    grow: f32,
+    label: impl Fn(usize) -> Option<String>,
+) {
+    if data.is_empty() {
+        return;
+    }
+    let plot = Rect::new(area.x, area.y, area.w, area.h - 34.);
+    let max = data.iter().map(|d| d.0).fold(1., f64::max) as f32;
+    let slot = plot.w / data.len() as f32;
+    r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    for (i, (all, part)) in data.iter().enumerate() {
+        let x = plot.x + i as f32 * slot + slot * 0.18;
+        let w = slot * 0.64;
+        for (value, color) in [(*all, colors.0), (*part, colors.1)] {
+            let h = plot.h * value as f32 / max * grow;
+            if h > 0.5 {
+                r.rounded(
+                    Rect::new(x, plot.bottom() - h, w, h),
+                    3f32.min(h / 2.),
+                    color,
+                );
+            }
+        }
+        if let Some(text) = label(i) {
+            widgets::text(r, x, plot.bottom() + 8., &text, 18., Weight::Regular, MUTED);
+        }
+    }
+}

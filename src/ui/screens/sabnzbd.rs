@@ -15,7 +15,7 @@ use crate::ui::{
 };
 
 const KIND: ServiceKind = ServiceKind::Sabnzbd;
-const VIEWS: [&str; 3] = ["Queue", "History", "Statistics"];
+const VIEWS: [&str; 4] = ["Queue", "History", "Statistics", "Settings"];
 
 pub struct Sabnzbd {
     tabs: Tabs,
@@ -26,13 +26,13 @@ pub struct Sabnzbd {
     servers: Loader<Vec<sabnzbd::NewsServer>>,
     focus: [usize; 3],
     scroll: [Scroll; 3],
+    settings: super::common::SettingsTab,
 }
 
 impl Default for Sabnzbd {
     fn default() -> Self {
         Self {
-            tabs: Tabs::new(&["Queue", "History", "Statistics", "Options"])
-                .with_inert(&[VIEWS.len()]),
+            tabs: Tabs::new(&VIEWS),
             view: 0,
             queue: Loader::default(),
             history: Loader::default(),
@@ -40,6 +40,7 @@ impl Default for Sabnzbd {
             servers: Loader::default(),
             focus: [0; 3],
             scroll: [Scroll::default(); 3],
+            settings: Default::default(),
         }
     }
 }
@@ -375,6 +376,10 @@ impl Screen for Sabnzbd {
         }
         if hit.zone == crate::ui::zone::CONTENT {
             self.tabs.focused = false;
+            if self.view == 3 {
+                self.settings.focus = hit.index;
+                return true;
+            }
             self.focus[self.view.min(2)] = hit.index;
             return true;
         }
@@ -430,8 +435,11 @@ impl Screen for Sabnzbd {
                 },
             );
         }
-        if key == Key::Menu || (self.tabs.focused && key == Key::Ok && self.tabs.selected == 3) {
-            return Action::Push(Box::new(options_menu(ctx, paused, limit)));
+        if key == Key::Menu {
+            self.view = 3;
+            self.tabs.selected = 3;
+            self.tabs.focused = false;
+            return Action::None;
         }
         match self.tabs.key(key) {
             TabEvent::Handled(action) => return action,
@@ -442,6 +450,19 @@ impl Screen for Sabnzbd {
                 return Action::None;
             }
             TabEvent::Content => {}
+        }
+        if self.view == 3 {
+            if key == Key::Up && self.settings.focus == 0 {
+                self.tabs.focused = true;
+            } else if key == Key::Left {
+                return Action::FocusRail;
+            } else if let Some(action) =
+                self.settings
+                    .key(key, options_menu(ctx, paused, limit), ctx)
+            {
+                return action;
+            }
+            return Action::None;
         }
         if self.view == 2 {
             let servers = self.servers.data.as_deref().unwrap_or(&[]);
@@ -641,6 +662,16 @@ impl Screen for Sabnzbd {
                         );
                     },
                 );
+            }
+            3 => {
+                let (paused, limit) = self
+                    .queue
+                    .data
+                    .as_ref()
+                    .map_or((false, 100.), |q| (q.paused, q.speed_limit_percent));
+                let area = Rect::new(CONTENT.x, top, CONTENT.w, 1080. - top - 30.);
+                let menu = options_menu(ctx, paused, limit);
+                self.settings.draw(r, ctx, area, &menu, focused);
             }
             _ => {
                 if widgets::status(

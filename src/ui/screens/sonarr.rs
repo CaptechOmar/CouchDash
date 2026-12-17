@@ -22,7 +22,7 @@ use serde_json::json;
 
 const KIND: ServiceKind = ServiceKind::Sonarr;
 const APP: Arr = Arr::Sonarr;
-const VIEWS: usize = 6;
+const VIEWS: usize = 7;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Filter {
@@ -103,16 +103,17 @@ pub struct Sonarr {
     missing: Loader<Vec<Episode>>,
     list_focus: [usize; 2],
     list_scroll: [Scroll; 2],
+    settings: super::common::SettingsTab,
 }
 
 impl Default for Sonarr {
     fn default() -> Self {
         Self {
             tabs: Tabs::new(&[
-                "Library", "Queue", "Calendar", "History", "Missing", "System", "Options",
+                "Library", "Queue", "Calendar", "History", "Missing", "System", "Settings",
             ])
-            // System is read-only and Options opens a menu: neither has anything to focus.
-            .with_inert(&[5, VIEWS]),
+            // System is read-only: nothing to focus.
+            .with_inert(&[5]),
             view: 0,
             series: Loader::default(),
             shown: Vec::new(),
@@ -130,6 +131,7 @@ impl Default for Sonarr {
             missing: Loader::default(),
             list_focus: [0; 2],
             list_scroll: [Scroll::default(); 2],
+            settings: Default::default(),
         }
     }
 }
@@ -399,6 +401,7 @@ impl Screen for Sonarr {
             2 => self.list_focus[0] = hit.index,
             3 => self.history.focus = hit.index,
             4 => self.list_focus[1] = hit.index,
+            6 => self.settings.focus = hit.index,
             _ => {}
         }
         true
@@ -464,9 +467,11 @@ impl Screen for Sonarr {
         if !ctx.configured(KIND) {
             return not_set_up_key(key);
         }
-        if key == Key::Menu || (self.tabs.focused && key == Key::Ok && self.tabs.selected == VIEWS)
-        {
-            return Action::Push(Box::new(self.options(ctx)));
+        if key == Key::Menu {
+            self.view = VIEWS - 1;
+            self.tabs.selected = VIEWS - 1;
+            self.tabs.focused = false;
+            return Action::None;
         }
         match self.tabs.key(key) {
             TabEvent::Handled(action) => return action,
@@ -510,6 +515,19 @@ impl Screen for Sonarr {
                 }
                 if key == Key::Up {
                     self.tabs.focused = true;
+                }
+            }
+            6 => {
+                if key == Key::Up && self.settings.focus == 0 {
+                    self.tabs.focused = true;
+                    return Action::None;
+                }
+                if key == Key::Left {
+                    return Action::FocusRail;
+                }
+                let menu = self.options(ctx);
+                if let Some(action) = self.settings.key(key, menu, ctx) {
+                    return action;
                 }
             }
             5 => {
@@ -647,6 +665,10 @@ impl Screen for Sonarr {
             1 => self.queue.draw(r, ctx, area, focused),
             3 => self.history.draw(r, ctx, area, focused),
             5 => self.system.draw(r, ctx, area, APP),
+            6 => {
+                let menu = self.options(ctx);
+                self.settings.draw(r, ctx, area, &menu, focused);
+            }
             view => {
                 let i = if view == 2 { 0 } else { 1 };
                 let loader = if view == 2 {

@@ -1,7 +1,8 @@
 //! The phone companion: a short-lived, token-protected page on the TV's LAN address for
 //! entering service settings and typing text. Secrets travel phone → TV only; the page shows
-//! masked keys.
-use crate::core::config::{ServiceKind, ServicePatch, Settings, Site, local_url, mask};
+//! masked keys. A second, separate kind of server only types (the keyboard's Phone button): its
+//! own port, token and page, with no way to read or change settings.
+use crate::core::config::{AuthKind, ServiceKind, ServicePatch, Settings, Site, local_url, mask};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -14,6 +15,16 @@ use std::{
 };
 
 const PAGE: &str = include_str!("../../assets/companion/index.html");
+const TYPE_PAGE: &str = include_str!("../../assets/companion/type.html");
+
+/// What a companion server answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The setup page: settings, sites, accounts and typing.
+    Setup,
+    /// The search page: typing only.
+    Typing,
+}
 const MAX_BODY: usize = 16 * 1024;
 /// The server stops after this long without a request.
 const IDLE: Duration = Duration::from_secs(15 * 60);
@@ -64,7 +75,11 @@ pub fn snapshot(settings: &Settings) -> Value {
                 "hasApiKey": !c.api_key.is_empty(),
                 "username": c.username,
                 "hasPassword": !c.password.is_empty(),
-                "secretLabel": if *kind == ServiceKind::Pihole { "App password (v6) or API token (v5)" } else { "API key" },
+                "auth": if kind.auth() == AuthKind::Login { "login" } else { "key" },
+                "proxyLogin": *kind == ServiceKind::Nzbget,
+                "proxyUsername": c.proxy_username,
+                "hasProxyPassword": !c.proxy_password.is_empty(),
+                "secretLabel": match *kind { ServiceKind::Pihole => "App password (v6) or API token (v5), if Pi-hole has a password", ServiceKind::Myspeed => "Password (optional)", ServiceKind::UptimeKuma => "API key (empty if Disable Auth is on)", _ => "API key" },
             })
         })
         .collect();
@@ -75,6 +90,12 @@ pub fn snapshot(settings: &Settings) -> Value {
     })
 }
 
+#[cfg(target_os = "emscripten")]
+fn lan_ip() -> Option<IpAddr> {
+    None
+}
+
+#[cfg(not(target_os = "emscripten"))]
 fn lan_ip() -> Option<IpAddr> {
     if_addrs::get_if_addrs()
         .ok()?
@@ -110,8 +131,27 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 impl Companion {
+    /// The setup page.
     pub fn start(settings: &Settings) -> Result<Self, String> {
-        let ip = lan_ip().ok_or("The TV has no LAN address")?;
+        Self::start_mode(Some(settings), Mode::Setup)
+    }
+
+    /// A typing-only page for the on-screen keyboard: a different port, token and page from
+    /// the setup page.
+    pub fn start_typing() -> Result<Self, String> {
+        Self::start_mode(None, Mode::Typing)
+    }
+
+    fn start_mode(settings: Option<&Settings>, mode: Mode) -> Result<Self, String> {
+        let ip = lan_ip().ok_or(if cfg!(target_os = "emscripten") {
+            "Phone setup works on the TV only: this is the browser demo"
+        } else {
+            "The TV has no LAN address"
+        })?;
+        Self::start_at(ip, settings, mode)
+    }
+
+    fn start_at(ip: IpAddr, settings: Option<&Settings>, mode: Mode) -> Result<Self, String> {
         // Like Luma: a fresh port from the system's high ephemeral range each session.
         let listener = TcpListener::bind((ip, 0))
             .map_err(|e| format!("Could not open a port for the phone page: {e}"))?;
@@ -119,7 +159,7 @@ impl Companion {
         let token = token();
         let url = format!("http://{ip}:{port}/?t={token}");
         let shared = Arc::new(Mutex::new(Shared {
-            snapshot: snapshot(settings),
+            snapshot: settings.map_or(Value::Null, snapshot),
             results: json!({}),
             ..Default::default()
         }));
@@ -134,7 +174,7 @@ impl Companion {
                     match listener.accept() {
                         Ok((stream, _)) => {
                             last = Instant::now();
-                            let _ = handle(stream, &token, &shared);
+                            let _ = handle(stream, &token, &shared, mode);
                         }
                         Err(_) => std::thread::sleep(Duration::from_millis(100)),
                     }
@@ -258,7 +298,17 @@ fn query_token(query: &str) -> &str {
         .unwrap_or("")
 }
 
-fn handle(mut stream: TcpStream, token: &str, shared: &Mutex<Shared>) -> std::io::Result<()> {
+/// The typing page answers only its own page and typed text; everything else is not there.
+fn allowed(mode: Mode, method: &str, path: &str) -> bool {
+    mode == Mode::Setup || matches!((method, path), ("GET", "/") | ("POST", "/api/type"))
+}
+
+fn handle(
+    mut stream: TcpStream,
+    token: &str,
+    shared: &Mutex<Shared>,
+    mode: Mode,
+) -> std::io::Result<()> {
     let _ = stream.set_nonblocking(false);
     let Some(request) = read_request(&mut stream) else {
         return respond(&mut stream, "400 Bad Request", "text/plain", b"Bad request");
@@ -279,7 +329,16 @@ fn handle(mut stream: TcpStream, token: &str, shared: &Mutex<Shared>) -> std::io
             value.to_string().as_bytes(),
         )
     };
+    if !allowed(mode, &request.method, &request.path) {
+        return respond(&mut stream, "404 Not Found", "text/plain", b"Not found");
+    }
     match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/") if mode == Mode::Typing => respond(
+            &mut stream,
+            "200 OK",
+            "text/html; charset=utf-8",
+            TYPE_PAGE.as_bytes(),
+        ),
         ("GET", "/") => respond(
             &mut stream,
             "200 OK",
@@ -437,6 +496,66 @@ mod tests {
             text.contains("CRET"),
             "the last four characters identify the key"
         );
+    }
+
+    /// A plain GET against a running companion; returns the status line and the body.
+    fn get(url: &str, path_and_query: &str) -> (String, String) {
+        let addr = url
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap()
+            .to_owned();
+        let mut stream = TcpStream::connect(addr).unwrap();
+        write!(stream, "GET {path_and_query} HTTP/1.1\r\nHost: tv\r\n\r\n").unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        let status = reply.lines().next().unwrap_or("").to_owned();
+        let body = reply.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
+        (status, body)
+    }
+
+    #[test]
+    fn the_typing_server_serves_its_own_page_and_token_only() {
+        let typing = Companion::start_at(IpAddr::from([127, 0, 0, 1]), None, Mode::Typing).unwrap();
+        let setup = Companion::start_at(
+            IpAddr::from([127, 0, 0, 1]),
+            Some(&Settings::default()),
+            Mode::Setup,
+        )
+        .unwrap();
+        assert_ne!(typing.url, setup.url, "own port and token");
+        let query = |c: &Companion| c.url.split_once('?').unwrap().1.to_owned();
+        let (status, body) = get(&typing.url, &format!("/?{}", query(&typing)));
+        assert!(status.contains("200"), "{status}");
+        assert!(body.contains("Search on the TV"));
+        let (status, _) = get(&typing.url, &format!("/api/state?{}", query(&typing)));
+        assert!(
+            status.contains("404"),
+            "no settings on the typing page: {status}"
+        );
+        let (status, _) = get(&typing.url, &format!("/?{}", query(&setup)));
+        assert!(
+            status.contains("403"),
+            "the setup token does not open it: {status}"
+        );
+        typing.stop();
+        setup.stop();
+    }
+
+    #[test]
+    fn the_typing_page_cannot_reach_settings() {
+        assert!(allowed(Mode::Typing, "GET", "/"));
+        assert!(allowed(Mode::Typing, "POST", "/api/type"));
+        for (method, path) in [
+            ("GET", "/api/state"),
+            ("POST", "/api/service"),
+            ("POST", "/api/sites"),
+            ("POST", "/api/accounts"),
+        ] {
+            assert!(!allowed(Mode::Typing, method, path), "{method} {path}");
+            assert!(allowed(Mode::Setup, method, path));
+        }
     }
 
     #[test]

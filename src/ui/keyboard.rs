@@ -1,4 +1,5 @@
-//! On-screen keyboard. Text can also come from a hardware keyboard or the phone page.
+//! On-screen keyboard. Text can also come from a hardware keyboard, the setup page, or the
+//! keyboard's own typing page (Phone shows its QR code beside the keys).
 use super::{Action, Ctx, Key, Screen, theme::*, widgets};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 
@@ -42,7 +43,7 @@ impl Keyboard {
             .done
             .take()
             .map_or(Action::None, |done| done(text, ctx));
-        Action::Many(vec![Action::Pop, result])
+        Action::Many(vec![Action::Pop, Action::StopTyping, result])
     }
 }
 
@@ -72,7 +73,7 @@ impl Screen for Keyboard {
 
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
         match key {
-            Key::Back => return Action::Pop,
+            Key::Back => return Action::Many(vec![Action::Pop, Action::StopTyping]),
             Key::Up => self.row = self.row.saturating_sub(1),
             Key::Down => self.row = (self.row + 1).min(ROWS.len()),
             Key::Left => self.col = self.col.saturating_sub(1),
@@ -101,7 +102,7 @@ impl Screen for Keyboard {
                             self.text.pop();
                         }
                         "Clear" => self.text.clear(),
-                        "Phone" => return Action::StartPhone,
+                        "Phone" => return Action::StartTyping,
                         _ => return self.submit(ctx),
                     }
                 }
@@ -114,7 +115,12 @@ impl Screen for Keyboard {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.8));
-        let panel = Rect::new(260., 170., 1400., 740.);
+        // With the phone page open the panel widens to hold its QR code beside the keys.
+        let panel = if ctx.typing.is_some() {
+            Rect::new(60., 170., 1800., 740.)
+        } else {
+            Rect::new(260., 170., 1400., 740.)
+        };
         r.rounded(panel, 24., PANEL);
         widgets::text(
             r,
@@ -125,7 +131,8 @@ impl Screen for Keyboard {
             Weight::Semibold,
             TEXT,
         );
-        let field = Rect::new(panel.x + 50., panel.y + 100., panel.w - 100., 76.);
+        let qr_w = if ctx.typing.is_some() { 370. } else { 0. };
+        let field = Rect::new(panel.x + 50., panel.y + 100., panel.w - 100. - qr_w, 76.);
         r.rounded(field, 14., BG);
         let shown = format!("{}|", self.text);
         let w = r.measure(&shown, H2, Weight::Regular);
@@ -175,10 +182,40 @@ impl Screen for Keyboard {
             widgets::button(r, ctx.icons, rect, icon, label, focused);
             x += w + 16.;
         }
-        let hint = match ctx.phone {
-            Some(url) => format!("Or type on your phone: open {url}"),
+        let hint = match ctx.typing {
+            Some(url) => format!(
+                "Scan the code or open {url} on your phone: what you send is used straight away."
+            ),
             None => "Choose Phone to type on your phone instead. Play submits.".into(),
         };
+        if let Some(url) = ctx.typing {
+            let side = Rect::new(panel.right() - 330., panel.y + 100., 290., 420.);
+            r.rounded(side, 18., BG);
+            widgets::text(
+                r,
+                side.x + 24.,
+                side.y + 20.,
+                "Type on your phone",
+                BODY,
+                Weight::Semibold,
+                TEXT,
+            );
+            widgets::qr(
+                r,
+                Rect::new(side.x + 24., side.y + 70., side.w - 48., side.w - 48.),
+                url,
+            );
+            widgets::paragraph(
+                r,
+                side.x + 24.,
+                side.y + 340.,
+                "This page only types. It closes with the keyboard.",
+                16.,
+                FAINT,
+                side.w - 48.,
+                3,
+            );
+        }
         widgets::fitted(
             r,
             panel.x + 50.,

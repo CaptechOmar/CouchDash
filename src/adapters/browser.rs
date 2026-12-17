@@ -2,6 +2,7 @@
 //! the site opens in its own small web app when one is installed (`tools/site-apps.mjs`), and
 //! in LG's web browser otherwise (BrewDash keeps running behind either); on a desktop it opens
 //! in the default browser.
+#[cfg(not(target_os = "emscripten"))]
 use crate::core::config::local_url;
 
 /// Opens `url` in the site's own app if the TV has it, else in the browser.
@@ -15,7 +16,7 @@ pub fn open_site(name: &str, url: &str) -> Result<(), String> {
     open(&url)
 }
 
-#[cfg(not(feature = "webos"))]
+#[cfg(all(not(feature = "webos"), not(target_os = "emscripten")))]
 pub fn open_site(_name: &str, url: &str) -> Result<(), String> {
     open(url)
 }
@@ -62,7 +63,7 @@ fn launch(payload: &str) -> Result<(), String> {
     Err(last)
 }
 
-#[cfg(not(feature = "webos"))]
+#[cfg(all(not(feature = "webos"), not(target_os = "emscripten")))]
 pub fn open(url: &str) -> Result<(), String> {
     let url = local_url(url).map_err(str::to_owned)?;
     let opener = if cfg!(target_os = "macos") {
@@ -75,4 +76,15 @@ pub fn open(url: &str) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not open a browser: {e}"))
+}
+
+/// Browser demo: the sites are invented LAN addresses, so only say what the TV would do.
+#[cfg(target_os = "emscripten")]
+pub fn open_site(name: &str, _url: &str) -> Result<(), String> {
+    Err(format!("Demo: on the TV this opens {name}"))
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn open(url: &str) -> Result<(), String> {
+    Err(format!("Demo: on the TV this opens {url}"))
 }

@@ -38,6 +38,21 @@ pub fn speed(bytes_per_second: f64) -> String {
     format!("{}/s", bytes(bytes_per_second))
 }
 
+/// "3d 4h", "5h 12m" or "9m"; "-" for nothing.
+pub fn uptime(seconds: i64) -> String {
+    let (d, h, m) = (
+        seconds / 86_400,
+        seconds % 86_400 / 3_600,
+        seconds % 3_600 / 60,
+    );
+    match (d, h) {
+        (0, 0) if seconds <= 0 => "-".into(),
+        (0, 0) => format!("{m}m"),
+        (0, _) => format!("{h}h {m}m"),
+        _ => format!("{d}d {h}h"),
+    }
+}
+
 pub fn parse(value: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(value, &Rfc3339)
         .ok()

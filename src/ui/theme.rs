@@ -23,6 +23,9 @@ pub const MARGIN: f32 = 56.;
 /// The area screens draw into, right of the rail.
 pub const CONTENT: Rect = Rect::new(RAIL_W + 40., 0., 1920. - RAIL_W - 40. - MARGIN, 1080.);
 pub const TOP: f32 = 48.;
+/// Screens (not the rail or pop-ups) are drawn this much higher than their layout, so titles
+/// sit nearer the top edge; lists that reach the bottom grow by the same amount.
+pub const LIFT: f32 = 28.;
 
 pub const TITLE: f32 = 46.;
 pub const H2: f32 = 32.;

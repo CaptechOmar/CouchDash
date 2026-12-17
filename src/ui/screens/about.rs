@@ -1,7 +1,7 @@
 //! About BrewDash: version, licence, and credits for the online data sources (TMDB requires its
-//! logo and notice in an About section).
+//! logo and notice in an About section). Its one row opens the open-source licences.
 use crate::graphics::renderer::{Rect, Renderer, Weight};
-use crate::ui::{Action, Ctx, Key, Screen, theme::*, widgets};
+use crate::ui::{Action, Ctx, Hit, Key, Screen, theme::*, widgets};
 
 /// TMDB's required notice, word for word.
 pub const TMDB_NOTICE: &str =
@@ -25,7 +25,7 @@ const SOURCES: [(&str, &str); 4] = [
     ),
     (
         "Your servers",
-        "Everything else comes from your own SABnzbd, Radarr, Sonarr, Seerr and Pi-hole.",
+        "Everything else comes from the apps on your own network that you set up in Settings.",
     ),
 ];
 
@@ -35,9 +35,14 @@ pub struct About;
 impl Screen for About {
     fn key(&mut self, key: Key, _ctx: &mut Ctx) -> Action {
         match key {
-            Key::Back | Key::Left | Key::Ok => Action::Pop,
+            Key::Back | Key::Left => Action::Pop,
+            Key::Ok => Action::Push(Box::new(super::licences::Licences::default())),
             _ => Action::None,
         }
+    }
+
+    fn point(&mut self, hit: Hit, _ctx: &mut Ctx) -> bool {
+        hit.zone == crate::ui::zone::CONTENT
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
@@ -113,24 +118,53 @@ impl Screen for About {
         y += 30.;
         widgets::text(r, x, y, "Open source", H2, Weight::Semibold, TEXT);
         y += 56.;
-        widgets::paragraph(
+        // The only focusable thing on the page, so it is always focused.
+        let row = Rect::new(x, y - 8., w, 76.);
+        widgets::row(r, row, true);
+        crate::ui::hit(row, crate::ui::zone::CONTENT, 0);
+        ctx.icons.draw(
             r,
-            x,
-            y,
-            "Inter font (SIL Open Font License 1.1), Ionicons (MIT) and build scripts adapted from Luma (MIT). The full notices are in the NOTICE file that comes with the source.",
-            BODY,
-            MUTED,
-            w,
-            2,
+            "ribbon-outline",
+            Rect::new(row.x + 28., row.y + 22., 32., 32.),
+            TEXT,
         );
         widgets::text(
             r,
-            x,
-            1080. - 70.,
-            "BrewDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG. Back closes this page.",
+            row.x + 80.,
+            row.y + 20.,
+            "Open-source licences",
+            BODY,
+            Weight::Semibold,
+            TEXT,
+        );
+        let label_end = row.x + 80. + r.measure("Open-source licences", BODY, Weight::Semibold);
+        let summary = super::licences::summary();
+        let room = row.right() - 80. - label_end - 40.;
+        let summary = r.fit(&summary, SMALL, Weight::Regular, room);
+        widgets::text_right(
+            r,
+            row.right() - 80.,
+            row.y + 24.,
+            &summary,
             SMALL,
             Weight::Regular,
+            MUTED,
+        );
+        ctx.icons.draw(
+            r,
+            "chevron-forward-outline",
+            Rect::new(row.right() - 60., row.y + 22., 32., 32.),
+            TEXT,
+        );
+        widgets::paragraph(
+            r,
+            x,
+            1080. - 100.,
+            "Not affiliated with SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr, Prowlarr, Bazarr, Seerr, Tautulli, Uptime Kuma, dashdot, MySpeed, AdGuard Home, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG; their names belong to their owners. OK opens the licences, Back closes this page.",
+            SMALL,
             FAINT,
+            w,
+            2,
         );
     }
 }

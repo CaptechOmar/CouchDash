@@ -133,6 +133,9 @@ pub struct Renderer {
     pub width: u32,
     pub height: u32,
     clips: Vec<Rect>,
+    /// Logical pixels added to every y while drawing (screens are drawn a little higher than
+    /// their layout says; see `theme::LIFT`).
+    offset_y: f32,
 }
 
 fn compile(kind: u32, source: &str) -> Result<u32, String> {
@@ -226,6 +229,7 @@ impl Renderer {
                 width: 1920,
                 height: 1080,
                 clips: Vec::new(),
+                offset_y: 0.,
             })
         }
     }
@@ -235,6 +239,7 @@ impl Renderer {
         self.height = height.max(1);
         self.scale = (width as f32 / 1920.).min(height as f32 / 1080.);
         self.clips.clear();
+        self.offset_y = 0.;
         // SAFETY: GL calls on the current context.
         unsafe {
             gl::Viewport(0, 0, width as i32, height as i32);
@@ -344,7 +349,13 @@ impl Renderer {
 
     fn phys(&self, r: Rect) -> Rect {
         let s = self.scale;
-        Rect::new(r.x * s, r.y * s, r.w * s, r.h * s)
+        Rect::new(r.x * s, (r.y + self.offset_y) * s, r.w * s, r.h * s)
+    }
+
+    /// Moves everything drawn from now on by `dy` logical pixels. Clips pushed meanwhile move
+    /// with it; change it only while no clip is pushed.
+    pub fn set_offset_y(&mut self, dy: f32) {
+        self.offset_y = dy;
     }
 
     pub fn fill(&mut self, r: Rect, color: Color) {
@@ -509,7 +520,7 @@ impl Renderer {
         self.upload_glyphs();
         let ascent = self.fonts.ascent(weight, px as f32);
         let origin_x = (x * self.scale).round();
-        let baseline = (y * self.scale + ascent).round();
+        let baseline = ((y + self.offset_y) * self.scale + ascent).round();
         let atlas = self.atlas.id;
         let inv = 1. / ATLAS as f32;
         let mut width = 0.;

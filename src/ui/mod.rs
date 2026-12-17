@@ -50,6 +50,10 @@ pub enum Action {
     Go(app::Section),
     /// Start the phone companion page (settings and typing).
     StartPhone,
+    /// Start the keyboard's typing-only phone page.
+    StartTyping,
+    /// Stop the typing-only phone page (the keyboard closed).
+    StopTyping,
     /// Re-run the connection test for a service.
     Test(ServiceKind),
     Many(Vec<Action>),
@@ -65,7 +69,9 @@ pub struct Ctx<'a> {
     pub time: f64,
     /// The phone page address while the companion server is running.
     pub phone: Option<&'a str>,
-    pub conn: &'a [ConnState; 5],
+    /// The keyboard's typing-only phone page address while it runs.
+    pub typing: Option<&'a str>,
+    pub conn: &'a [ConnState; ServiceKind::ALL.len()],
 }
 
 impl Ctx<'_> {
@@ -74,7 +80,7 @@ impl Ctx<'_> {
     }
 
     pub fn configured(&self, kind: ServiceKind) -> bool {
-        self.settings.get(kind).configured()
+        self.settings.get(kind).configured_for(kind)
     }
 }
 
@@ -129,11 +135,18 @@ pub mod zone {
 thread_local! {
     static HITS: std::cell::RefCell<Vec<(crate::graphics::renderer::Rect, Hit)>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    static HIT_DY: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) };
 }
 
 /// Registers a pointer target for this frame.
-pub fn hit(rect: crate::graphics::renderer::Rect, zone: u16, index: usize) {
+pub fn hit(mut rect: crate::graphics::renderer::Rect, zone: u16, index: usize) {
+    rect.y += HIT_DY.with(std::cell::Cell::get);
     HITS.with(|h| h.borrow_mut().push((rect, Hit { zone, index })));
+}
+
+/// Moves pointer targets registered from now on, in step with `Renderer::set_offset_y`.
+pub fn set_hit_offset(dy: f32) {
+    HIT_DY.with(|d| d.set(dy));
 }
 
 pub fn clear_hits() {

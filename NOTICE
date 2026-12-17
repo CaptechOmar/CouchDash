@@ -17,6 +17,24 @@ This product includes third-party material:
   SIL Open Font License 1.1 (assets/fonts/OFL.txt).
 - Ionicons, Copyright (c) 2015-present Ionic, MIT License
   (assets/ui-icons/LICENSE).
+- SDL 2 (webOS build, shipped in the TV package), Copyright (C) 1997-2025
+  Sam Lantinga, zlib License (licenses/SDL2-zlib.txt).
+- The Rust crates compiled into the app, each under its own licence. Their
+  licence texts are in licenses/THIRD-PARTY-LICENSES.txt, and the app lists
+  them under Settings > About BrewDash > Open-source licences.
+
+Contributions from other projects:
+
+- CouchDash (https://github.com/CaptechOmar/CouchDash), a fork of BrewDash by
+  CaptechOmar, Apache-2.0: frame-rate-independent scroll easing
+  (src/ui/widgets.rs), the dashdot, MySpeed and AdGuard Home readers and screens
+  (src/domain/dashdot.rs, src/domain/myspeed.rs, src/domain/adguard.rs and the
+  matching files in src/ui/screens),
+  the shared chart pieces (src/ui/screens/stats.rs)
+  and the connection label that copes with names (src/domain/connection.rs).
+  The qBittorrent controls (pause, resume, remove and the
+  alternative speed limits, including the qBittorrent 5 stop and start names)
+  follow its design. Features ported from it later are listed here.
 
 Data sources and trademarks:
 
@@ -30,3 +48,13 @@ Data sources and trademarks:
   CC BY-SA 4.0.
 - AniList: anime data from https://anilist.co.
 - Trakt: most anticipated lists from https://trakt.tv.
+
+Service names and trademarks:
+
+- SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, Radarr, Sonarr,
+  Prowlarr, Bazarr, Seerr (Overseerr, Jellyseerr), Tautulli, Uptime Kuma, dashdot,
+  MySpeed, AdGuard Home and Pi-hole are the names of independent projects and belong to their
+  respective owners. BrewDash is not affiliated with, endorsed by or
+  sponsored by any of them. The names are used only to say which apps
+  BrewDash connects to over their documented APIs. BrewDash contains no code,
+  logos or other assets from these projects.

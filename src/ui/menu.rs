@@ -51,6 +51,29 @@ impl Menu {
         }
     }
 
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Label, icon and checked state of each item, for showing the items as rows in a tab.
+    pub fn rows(&self) -> impl Iterator<Item = (&str, &'static str, bool)> {
+        self.items
+            .iter()
+            .map(|i| (i.label.as_str(), i.icon, i.checked))
+    }
+
+    /// Runs one item without opening the pop-up (used by Settings tabs).
+    pub fn run_item(&mut self, index: usize, ctx: &mut Ctx) -> Action {
+        self.items
+            .get_mut(index)
+            .and_then(|i| i.run.take())
+            .map_or(Action::None, |run| run(ctx))
+    }
+
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = subtitle.into();
         self

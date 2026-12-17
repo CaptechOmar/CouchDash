@@ -78,7 +78,11 @@ pub fn not_set_up(r: &mut Renderer, ctx: &Ctx, kind: ServiceKind, y: f32) {
         r,
         rect.x + 90.,
         body - 6.,
-        &format!("Add your {} address and API key to use this.", kind.name()),
+        &if kind.auth() == crate::core::config::AuthKind::Login {
+            format!("Add your {} address and login to use this.", kind.name())
+        } else {
+            format!("Add your {} address and API key to use this.", kind.name())
+        },
         BODY,
         Weight::Regular,
         MUTED,
@@ -215,6 +219,7 @@ pub fn poster_grid(
         area.h + 12.,
     ));
     for (i, tile) in tiles.iter().enumerate() {
+        let area = widgets::to_bottom(area);
         let x = area.x + (i % columns) as f32 * (POSTER_W + gap);
         let y = area.y + (i / columns) as f32 * row_h - scroll.offset;
         if y + row_h < area.y - 20. || y > area.bottom() + 20. {
@@ -262,6 +267,7 @@ pub fn list(
     row_h: f32,
     mut draw_row: impl FnMut(&mut Renderer, Rect, usize, bool),
 ) {
+    let area = widgets::to_bottom(area);
     if let Some(f) = focus {
         scroll.follow(f as f32 * row_h, (f + 1) as f32 * row_h, area.h);
     }
@@ -283,6 +289,80 @@ pub fn list(
         crate::ui::hit(rect, crate::ui::zone::CONTENT, i);
     }
     r.pop_clip();
+}
+
+const SETTINGS_ROW: f32 = 88.;
+
+/// A Settings tab: the app's actions as full-width rows inside the app screen, not a pop-up.
+/// Rows come from a `Menu`, so choices such as Filter or Sort still open their small picker.
+#[derive(Default)]
+pub struct SettingsTab {
+    pub focus: usize,
+    scroll: Scroll,
+}
+
+impl SettingsTab {
+    /// Up and Down move, OK runs the row. `None` means the key is not used here.
+    pub fn key(&mut self, key: Key, mut menu: Menu, ctx: &mut Ctx) -> Option<Action> {
+        let len = menu.len();
+        if len == 0 {
+            return None;
+        }
+        self.focus = self.focus.min(len - 1);
+        if let Some(next) = list_move(self.focus, len, key) {
+            self.focus = next;
+            return Some(Action::None);
+        }
+        if key == Key::Ok {
+            return Some(menu.run_item(self.focus, ctx));
+        }
+        None
+    }
+
+    pub fn draw(&mut self, r: &mut Renderer, ctx: &Ctx, area: Rect, menu: &Menu, focused: bool) {
+        let len = menu.len();
+        self.focus = self.focus.min(len.saturating_sub(1));
+        let rows: Vec<(&str, &'static str, bool)> = menu.rows().collect();
+        let area = Rect::new(area.x, area.y, area.w.min(980.), area.h);
+        list(
+            r,
+            area,
+            len,
+            focused.then_some(self.focus),
+            &mut self.scroll,
+            SETTINGS_ROW,
+            |r, rect, i, f| {
+                let (label, icon, checked) = rows[i];
+                widgets::row(r, rect, f);
+                if !icon.is_empty() {
+                    ctx.icons.draw(
+                        r,
+                        icon,
+                        Rect::new(rect.x + 28., rect.y + (rect.h - 36.) / 2., 36., 36.),
+                        if f { TEXT } else { MUTED },
+                    );
+                }
+                widgets::fitted(
+                    r,
+                    rect.x + 90.,
+                    rect.y + (rect.h - BODY) / 2. - 4.,
+                    label,
+                    BODY,
+                    Weight::Semibold,
+                    if f { TEXT } else { MUTED },
+                    rect.w - 190.,
+                );
+                if checked {
+                    ctx.icons.draw(
+                        r,
+                        "checkmark-outline",
+                        Rect::new(rect.right() - 68., rect.y + (rect.h - 36.) / 2., 36., 36.),
+                        ACCENT,
+                    );
+                }
+            },
+        );
+    }
 }
 
 pub fn list_move(focus: usize, len: usize, key: Key) -> Option<usize> {

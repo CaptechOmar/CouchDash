@@ -2,12 +2,14 @@
 //! never hold up a button press. Results come back once per frame.
 use crate::core::http::Transport;
 use crate::domain::api::ApiResult;
+#[cfg(not(target_os = "emscripten"))]
+use std::sync::Mutex;
 use std::{
     any::Any,
     collections::HashMap,
     marker::PhantomData,
     sync::{
-        Arc, Mutex,
+        Arc,
         mpsc::{Receiver, Sender, channel},
     },
 };
@@ -26,7 +28,19 @@ impl<T> std::fmt::Debug for Ticket<T> {
     }
 }
 
+/// The browser demo has no threads (WebAssembly threads need extra server headers, and std
+/// is built without them): queued work runs on the main thread inside `poll`, a slice per
+/// frame, so screens still show their loading states.
+#[cfg(target_os = "emscripten")]
+struct Inline {
+    work: Receiver<(u64, Work)>,
+    transport: Arc<dyn Transport>,
+    out: Sender<(u64, Output)>,
+}
+
 pub struct Jobs {
+    #[cfg(target_os = "emscripten")]
+    inline: Inline,
     api: Sender<(u64, Work)>,
     images: Sender<(u64, Work)>,
     results: Receiver<(u64, Output)>,
@@ -40,6 +54,7 @@ pub struct Jobs {
     outstanding: usize,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn pool(
     threads: usize,
     transport: Arc<dyn Transport>,
@@ -68,9 +83,29 @@ fn pool(
 impl Jobs {
     pub fn new(transport: Arc<dyn Transport>) -> Self {
         let (out, results) = channel();
+        #[cfg(not(target_os = "emscripten"))]
+        let (api, images) = (
+            pool(4, transport.clone(), out.clone()),
+            pool(4, transport, out),
+        );
+        #[cfg(target_os = "emscripten")]
+        let (api, images, inline) = {
+            let (tx, work) = channel();
+            (
+                tx.clone(),
+                tx,
+                Inline {
+                    work,
+                    transport,
+                    out,
+                },
+            )
+        };
         Self {
-            api: pool(4, transport.clone(), out.clone()),
-            images: pool(4, transport, out),
+            #[cfg(target_os = "emscripten")]
+            inline,
+            api,
+            images,
             results,
             next: 1,
             done: HashMap::new(),
@@ -123,7 +158,22 @@ impl Jobs {
         self.actions.insert(ticket.id, done.into());
     }
 
+    /// Runs queued work for up to ~10 ms (at least one job), browser demo only.
+    #[cfg(target_os = "emscripten")]
+    fn run_inline(&mut self) {
+        let start = std::time::Instant::now();
+        while let Ok((id, work)) = self.inline.work.try_recv() {
+            let output = work(self.inline.transport.as_ref());
+            let _ = self.inline.out.send((id, output));
+            if start.elapsed() > std::time::Duration::from_millis(10) {
+                break;
+            }
+        }
+    }
+
     pub fn poll(&mut self) {
+        #[cfg(target_os = "emscripten")]
+        self.run_inline();
         while let Ok((id, output)) = self.results.try_recv() {
             self.outstanding -= 1;
             if let Some(message) = self.actions.remove(&id) {

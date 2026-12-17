@@ -44,7 +44,11 @@ fn login(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<String> {
         .map_err(net)?;
     let json = r.json().unwrap_or(Value::Null);
     if r.status == 401 || json.pointer("/session/valid") == Some(&Value::Bool(false)) {
-        return Err("Password rejected: use the app password from Pi-hole's settings".into());
+        return Err(if c.api_key.is_empty() {
+            "Pi-hole has a password: enter its app password from Pi-hole's settings".into()
+        } else {
+            "Password rejected: use the app password from Pi-hole's settings".into()
+        });
     }
     if r.status / 100 != 2 {
         return Err(explain(&r, NAME));
@@ -297,6 +301,40 @@ pub fn set_blocking(
 mod tests {
     use super::*;
     use crate::domain::api::fake::{Fake, config};
+
+    #[test]
+    fn v6_without_a_password_needs_no_session() {
+        // A Pi-hole with no password set: sign-in succeeds without a session ID, and calls go
+        // out without `sid`.
+        let mut c = config();
+        c.api_key.clear();
+        c.port = Some(8081);
+        assert!(c.configured_for(crate::core::config::ServiceKind::Pihole));
+        store_sid(&c, None);
+        let fake = Fake::new()
+            .on(
+                Method::Post,
+                "/api/auth",
+                200,
+                r#"{"session":{"valid":true,"sid":null}}"#,
+            )
+            .on(
+                Method::Get,
+                "/api/info/version",
+                200,
+                r#"{"version":{"core":{"local":{"version":"v6.1"}}}}"#,
+            );
+        let info = v6(&fake, &c, Method::Get, "/api/info/version", None).unwrap();
+        assert!(info.pointer("/version/core/local/version").is_some());
+        assert!(
+            !fake
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|call| call.1.contains("sid="))
+        );
+    }
 
     #[test]
     fn v6_logs_in_once_and_reads_the_overview() {

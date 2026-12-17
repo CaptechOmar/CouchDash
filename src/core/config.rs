@@ -10,17 +10,112 @@ pub enum ServiceKind {
     Sonarr,
     Seerr,
     Pihole,
+    Nzbget,
+    Qbittorrent,
+    Prowlarr,
+    Tautulli,
+    Bazarr,
+    Transmission,
+    Deluge,
+    UptimeKuma,
+    Dashdot,
+    Myspeed,
+    Adguard,
+}
+
+/// How an app is signed in to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthKind {
+    /// An API key; username and password are only for a reverse proxy.
+    Key,
+    /// The app's own username and password (no API key).
+    Login,
 }
 
 impl ServiceKind {
     /// Build order and display order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 16] = [
+        Self::Sabnzbd,
+        Self::Radarr,
+        Self::Sonarr,
+        Self::Seerr,
+        Self::Pihole,
+        Self::Nzbget,
+        Self::Qbittorrent,
+        Self::Prowlarr,
+        Self::Tautulli,
+        Self::Bazarr,
+        Self::Transmission,
+        Self::Deluge,
+        Self::UptimeKuma,
+        Self::Dashdot,
+        Self::Myspeed,
+        Self::Adguard,
+    ];
+
+    /// The services listed directly in Settings.
+    pub const CORE: [Self; 5] = [
         Self::Sabnzbd,
         Self::Radarr,
         Self::Sonarr,
         Self::Seerr,
         Self::Pihole,
     ];
+
+    /// Further apps, listed under "More services" in Settings and shown in the rail only once
+    /// enabled.
+    pub const MORE: [Self; 11] = [
+        Self::Nzbget,
+        Self::Qbittorrent,
+        Self::Prowlarr,
+        Self::Tautulli,
+        Self::Bazarr,
+        Self::Transmission,
+        Self::Deluge,
+        Self::UptimeKuma,
+        Self::Dashdot,
+        Self::Myspeed,
+        Self::Adguard,
+    ];
+
+    pub fn is_more(self) -> bool {
+        Self::MORE.contains(&self)
+    }
+
+    pub fn auth(self) -> AuthKind {
+        match self {
+            Self::Nzbget
+            | Self::Qbittorrent
+            | Self::Transmission
+            | Self::Deluge
+            | Self::Dashdot
+            | Self::Adguard => AuthKind::Login,
+            _ => AuthKind::Key,
+        }
+    }
+
+    /// A login app that can run without a username: Transmission ships with no login at all,
+    /// Deluge's Web UI has a password only, dashdot has no login (the fields are for a reverse
+    /// proxy), qBittorrent can skip its login for chosen local addresses, NZBGet turns its
+    /// login off with an empty ControlPassword, and AdGuard Home can run with no users.
+    pub fn login_optional(self) -> bool {
+        matches!(
+            self,
+            Self::Transmission
+                | Self::Deluge
+                | Self::Dashdot
+                | Self::Qbittorrent
+                | Self::Nzbget
+                | Self::Adguard
+        )
+    }
+
+    /// An API-key app whose key may stay empty: MySpeed has no key, only an optional password
+    /// (kept in the key field and sent in its `password` headers); Pi-hole runs without a
+    /// password when none is set; Uptime Kuma's metrics are open with "Disable Auth" on.
+    pub fn key_optional(self) -> bool {
+        matches!(self, Self::Myspeed | Self::Pihole | Self::UptimeKuma)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -29,6 +124,17 @@ impl ServiceKind {
             Self::Sonarr => "Sonarr",
             Self::Seerr => "Seerr",
             Self::Pihole => "Pi-hole",
+            Self::Nzbget => "NZBGet",
+            Self::Qbittorrent => "qBittorrent",
+            Self::Prowlarr => "Prowlarr",
+            Self::Tautulli => "Tautulli",
+            Self::Bazarr => "Bazarr",
+            Self::Transmission => "Transmission",
+            Self::Deluge => "Deluge",
+            Self::UptimeKuma => "Uptime Kuma",
+            Self::Dashdot => "dashdot",
+            Self::Myspeed => "MySpeed",
+            Self::Adguard => "AdGuard Home",
         }
     }
 
@@ -39,6 +145,17 @@ impl ServiceKind {
             Self::Sonarr => "sonarr",
             Self::Seerr => "seerr",
             Self::Pihole => "pihole",
+            Self::Nzbget => "nzbget",
+            Self::Qbittorrent => "qbittorrent",
+            Self::Prowlarr => "prowlarr",
+            Self::Tautulli => "tautulli",
+            Self::Bazarr => "bazarr",
+            Self::Transmission => "transmission",
+            Self::Deluge => "deluge",
+            Self::UptimeKuma => "uptimekuma",
+            Self::Dashdot => "dashdot",
+            Self::Myspeed => "myspeed",
+            Self::Adguard => "adguard",
         }
     }
 
@@ -58,6 +175,17 @@ impl ServiceKind {
             Self::Sonarr => 8989,
             Self::Seerr => 5055,
             Self::Pihole => 80,
+            Self::Nzbget => 6789,
+            Self::Qbittorrent => 8080,
+            Self::Prowlarr => 9696,
+            Self::Tautulli => 8181,
+            Self::Bazarr => 6767,
+            Self::Transmission => 9091,
+            Self::Deluge => 8112,
+            Self::UptimeKuma => 3001,
+            Self::Dashdot => 3001,
+            Self::Myspeed => 5216,
+            Self::Adguard => 3000,
         }
     }
 
@@ -68,6 +196,17 @@ impl ServiceKind {
             Self::Sonarr => "TV shows",
             Self::Seerr => "Requests",
             Self::Pihole => "Network ad blocking",
+            Self::Nzbget => "Usenet downloads",
+            Self::Qbittorrent => "Torrent downloads",
+            Self::Prowlarr => "Indexers",
+            Self::Tautulli => "Watch activity",
+            Self::Bazarr => "Subtitles",
+            Self::Transmission => "Torrent downloads",
+            Self::Deluge => "Torrent downloads",
+            Self::UptimeKuma => "Service uptime",
+            Self::Dashdot => "Server stats",
+            Self::Myspeed => "Internet speed",
+            Self::Adguard => "DNS filtering",
         }
     }
 }
@@ -86,6 +225,10 @@ pub struct ServiceConfig {
     /// Optional HTTP basic auth for reverse proxies that protect the API.
     pub username: String,
     pub password: String,
+    /// A reverse proxy's login, only for apps that accept their own login in `X-Authorization`
+    /// (NZBGet). For every other app `username`/`password` are the proxy login.
+    pub proxy_username: String,
+    pub proxy_password: String,
 }
 
 impl std::fmt::Debug for ServiceConfig {
@@ -99,6 +242,8 @@ impl std::fmt::Debug for ServiceConfig {
             .field("api_key", &redacted(&self.api_key))
             .field("username", &self.username)
             .field("password", &redacted(&self.password))
+            .field("proxy_username", &self.proxy_username)
+            .field("proxy_password", &redacted(&self.proxy_password))
             .finish()
     }
 }
@@ -114,6 +259,19 @@ fn redacted(value: &str) -> &'static str {
 impl ServiceConfig {
     pub fn configured(&self) -> bool {
         self.enabled && valid_host(&self.host) && !self.api_key.is_empty()
+    }
+
+    /// Like `configured`, for the app's own sign-in: a key, or a username for login apps.
+    pub fn configured_for(&self, kind: ServiceKind) -> bool {
+        match kind.auth() {
+            AuthKind::Key if kind.key_optional() => self.enabled && valid_host(&self.host),
+            AuthKind::Key => self.configured(),
+            AuthKind::Login => {
+                self.enabled
+                    && valid_host(&self.host)
+                    && (kind.login_optional() || !self.username.is_empty())
+            }
+        }
     }
 
     /// `http(s)://host[:port]/base` without a trailing slash.
@@ -169,6 +327,7 @@ impl ServiceConfig {
         self.base_url = normalize_base_url(&self.base_url).unwrap_or_default();
         self.api_key = self.api_key.trim().to_owned();
         self.username = self.username.trim().to_owned();
+        self.proxy_username = self.proxy_username.trim().to_owned();
     }
 }
 
@@ -229,6 +388,17 @@ pub struct Settings {
     pub sonarr: ServiceConfig,
     pub seerr: ServiceConfig,
     pub pihole: ServiceConfig,
+    pub nzbget: ServiceConfig,
+    pub qbittorrent: ServiceConfig,
+    pub prowlarr: ServiceConfig,
+    pub tautulli: ServiceConfig,
+    pub bazarr: ServiceConfig,
+    pub transmission: ServiceConfig,
+    pub deluge: ServiceConfig,
+    pub uptimekuma: ServiceConfig,
+    pub dashdot: ServiceConfig,
+    pub myspeed: ServiceConfig,
+    pub adguard: ServiceConfig,
     /// The user's own local web pages, opened in the TV's browser.
     pub sites: Vec<Site>,
     /// TMDB API key (v3) or read access token (v4), for trending and upcoming lists.
@@ -243,6 +413,12 @@ pub struct Settings {
     pub dashboard_order: Vec<String>,
     /// Dashboard cards the user hid.
     pub dashboard_hidden: Vec<String>,
+    /// Dashboard card widths the user chose: key → true for half width, false for full.
+    /// Cards not listed use their default width.
+    pub dashboard_half: std::collections::BTreeMap<String, bool>,
+    /// My sites (own pages opened in the TV's browser) is off until switched on under
+    /// Settings → More services.
+    pub sites_enabled: bool,
 }
 
 impl std::fmt::Debug for Settings {
@@ -254,6 +430,17 @@ impl std::fmt::Debug for Settings {
             .field("sonarr", &self.sonarr)
             .field("seerr", &self.seerr)
             .field("pihole", &self.pihole)
+            .field("nzbget", &self.nzbget)
+            .field("qbittorrent", &self.qbittorrent)
+            .field("prowlarr", &self.prowlarr)
+            .field("tautulli", &self.tautulli)
+            .field("bazarr", &self.bazarr)
+            .field("transmission", &self.transmission)
+            .field("deluge", &self.deluge)
+            .field("uptimekuma", &self.uptimekuma)
+            .field("dashdot", &self.dashdot)
+            .field("myspeed", &self.myspeed)
+            .field("adguard", &self.adguard)
             .field("sites", &self.sites)
             .field("tmdb_key", &redacted(&self.tmdb_key))
             .field("trakt_client_id", &redacted(&self.trakt_client_id))
@@ -261,11 +448,27 @@ impl std::fmt::Debug for Settings {
             .field("rating_country", &self.rating_country)
             .field("dashboard_order", &self.dashboard_order)
             .field("dashboard_hidden", &self.dashboard_hidden)
+            .field("dashboard_half", &self.dashboard_half)
+            .field("sites_enabled", &self.sites_enabled)
             .finish()
     }
 }
 
 impl Settings {
+    /// Whether a service is in use: it gets a row in Settings and an entry in the menu, rather
+    /// than waiting under More services. An enabled service is in use. So is one of the main
+    /// five that was never set up, as long as no extra app is enabled: a fresh install starts
+    /// with the main five, and once someone enables, say, NZBGet instead of SABnzbd, the unused
+    /// SABnzbd moves to More services. A service switched off after being set up moves there
+    /// too.
+    pub fn in_use(&self, kind: ServiceKind) -> bool {
+        let config = self.get(kind);
+        config.enabled
+            || (ServiceKind::CORE.contains(&kind)
+                && config.host.trim().is_empty()
+                && !ServiceKind::MORE.iter().any(|k| self.get(*k).enabled))
+    }
+
     /// TMDB key to use: the user's own if set, otherwise the one built into this release.
     pub fn tmdb(&self) -> String {
         let own = self.tmdb_key.trim();
@@ -303,6 +506,17 @@ impl Settings {
             ServiceKind::Sonarr => &self.sonarr,
             ServiceKind::Seerr => &self.seerr,
             ServiceKind::Pihole => &self.pihole,
+            ServiceKind::Nzbget => &self.nzbget,
+            ServiceKind::Qbittorrent => &self.qbittorrent,
+            ServiceKind::Prowlarr => &self.prowlarr,
+            ServiceKind::Tautulli => &self.tautulli,
+            ServiceKind::Bazarr => &self.bazarr,
+            ServiceKind::Transmission => &self.transmission,
+            ServiceKind::Deluge => &self.deluge,
+            ServiceKind::UptimeKuma => &self.uptimekuma,
+            ServiceKind::Dashdot => &self.dashdot,
+            ServiceKind::Myspeed => &self.myspeed,
+            ServiceKind::Adguard => &self.adguard,
         }
     }
 
@@ -313,9 +527,12 @@ impl Settings {
         if key.is_empty() {
             return None;
         }
-        ServiceKind::ALL
-            .into_iter()
-            .find(|other| *other != kind && self.get(*other).api_key == key)
+        ServiceKind::ALL.into_iter().find(|other| {
+            *other != kind
+                && other.auth() == AuthKind::Key
+                && !other.key_optional()
+                && self.get(*other).api_key == key
+        })
     }
 
     pub fn get_mut(&mut self, kind: ServiceKind) -> &mut ServiceConfig {
@@ -325,6 +542,17 @@ impl Settings {
             ServiceKind::Sonarr => &mut self.sonarr,
             ServiceKind::Seerr => &mut self.seerr,
             ServiceKind::Pihole => &mut self.pihole,
+            ServiceKind::Nzbget => &mut self.nzbget,
+            ServiceKind::Qbittorrent => &mut self.qbittorrent,
+            ServiceKind::Prowlarr => &mut self.prowlarr,
+            ServiceKind::Tautulli => &mut self.tautulli,
+            ServiceKind::Bazarr => &mut self.bazarr,
+            ServiceKind::Transmission => &mut self.transmission,
+            ServiceKind::Deluge => &mut self.deluge,
+            ServiceKind::UptimeKuma => &mut self.uptimekuma,
+            ServiceKind::Dashdot => &mut self.dashdot,
+            ServiceKind::Myspeed => &mut self.myspeed,
+            ServiceKind::Adguard => &mut self.adguard,
         }
     }
 }
@@ -456,6 +684,8 @@ pub struct ServicePatch {
     pub api_key: Option<String>,
     pub username: Option<String>,
     pub password: Option<String>,
+    pub proxy_username: Option<String>,
+    pub proxy_password: Option<String>,
     pub clear_api_key: bool,
     pub clear_password: bool,
 }
@@ -490,6 +720,12 @@ impl ServicePatch {
             config.password.clear();
         } else if let Some(v) = self.password.as_ref().filter(|v| !v.is_empty()) {
             config.password = limit(v);
+        }
+        if let Some(v) = &self.proxy_username {
+            config.proxy_username = limit(v);
+        }
+        if let Some(v) = self.proxy_password.as_ref().filter(|v| !v.is_empty()) {
+            config.proxy_password = limit(v);
         }
         config.sanitize();
     }
@@ -534,6 +770,25 @@ mod tests {
             site_app_id("a very long site name that goes on"),
             "app.brewdash.site.a-very-long-site-name-th"
         );
+    }
+
+    #[test]
+    fn services_in_use_follow_what_was_set_up() {
+        // A fresh install shows the main five and nothing else.
+        let mut s = Settings::default();
+        assert!(ServiceKind::CORE.iter().all(|k| s.in_use(*k)));
+        assert!(!s.in_use(ServiceKind::Nzbget));
+        // Someone who uses NZBGet instead of SABnzbd: the unused SABnzbd moves away.
+        s.nzbget.enabled = true;
+        assert!(s.in_use(ServiceKind::Nzbget));
+        assert!(!s.in_use(ServiceKind::Sabnzbd));
+        // A main service that was set up and then switched off moves away too.
+        let mut s = Settings::default();
+        s.pihole.host = "192.168.1.20".into();
+        s.pihole.enabled = false;
+        assert!(!s.in_use(ServiceKind::Pihole));
+        s.pihole.enabled = true;
+        assert!(s.in_use(ServiceKind::Pihole));
     }
 
     fn sample() -> ServiceConfig {
@@ -658,6 +913,20 @@ mod tests {
         }
         .apply(&mut c);
         assert!(c.api_key.is_empty());
+    }
+
+    #[test]
+    fn myspeed_works_without_a_password_and_is_not_a_key_owner() {
+        let mut s = Settings::default();
+        s.myspeed.enabled = true;
+        s.myspeed.host = "192.168.1.20".into();
+        assert!(s.myspeed.configured_for(ServiceKind::Myspeed));
+        assert!(
+            !s.myspeed.configured_for(ServiceKind::Radarr),
+            "other apps still need a key"
+        );
+        s.myspeed.api_key = "0123456789abcdef".into();
+        assert_eq!(s.key_owner(ServiceKind::Radarr, "0123456789abcdef"), None);
     }
 
     #[test]

@@ -1,35 +1,12 @@
-# Build output and downloaded toolchains
+# Build output
 /target
 /dist
 /.build
 /node_modules
 *.ipk
 
-# Local environment and machine-specific configuration
+# Local machine settings: LAN addresses, TV SSH alias, paths.
 .env
 .env.*
-!.env.example
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
-
-# Credentials and private keys
 *.key
-*.pem
-*.p12
-*.pfx
-id_rsa
-id_rsa.*
-id_ed25519
-id_ed25519.*
-known_hosts
-known_hosts.*
-authorized_keys
-
-# Local logs, databases and runtime state
-*.log
-*.sqlite
-*.sqlite3
-*.db
-*.dump
+.DS_Store

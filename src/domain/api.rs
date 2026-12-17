@@ -168,7 +168,11 @@ pub mod fake {
     #[derive(Default)]
     pub struct Fake {
         routes: Vec<(Method, String, u16, String)>,
+        /// Response headers by route index (same order as `routes`).
+        route_headers: Vec<Vec<(String, String)>>,
         pub calls: Mutex<Vec<(Method, String, Option<Value>)>>,
+        /// The headers of each `send_with` call, in order.
+        pub sent_headers: Mutex<Vec<Vec<(String, String)>>>,
     }
 
     impl Fake {
@@ -179,7 +183,45 @@ pub mod fake {
         pub fn on(mut self, method: Method, path: &str, status: u16, body: &str) -> Self {
             self.routes
                 .push((method, path.to_owned(), status, body.to_owned()));
+            self.route_headers.push(Vec::new());
             self
+        }
+
+        /// Like `on`, with response headers (for example `set-cookie`).
+        pub fn on_headers(
+            mut self,
+            method: Method,
+            path: &str,
+            status: u16,
+            body: &str,
+            headers: &[(&str, &str)],
+        ) -> Self {
+            self = self.on(method, path, status, body);
+            *self.route_headers.last_mut().unwrap() = headers
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            self
+        }
+
+        fn answer(&self, method: Method, path: &str) -> Result<Response, HttpError> {
+            let route = self
+                .routes
+                .iter()
+                .enumerate()
+                .filter(|(_, (m, p, _, _))| *m == method && path.starts_with(p.as_str()))
+                .max_by_key(|(_, (_, p, _, _))| p.len());
+            match route {
+                Some((n, (_, _, status, body))) => Ok(Response {
+                    status: *status,
+                    location: None,
+                    content_type: "application/json".into(),
+                    basic_challenge: false,
+                    headers: self.route_headers[n].clone(),
+                    body: body.as_bytes().to_vec(),
+                }),
+                None => Err(HttpError::ConnectionFailed),
+            }
         }
 
         pub fn called(&self, method: Method, prefix: &str) -> Option<Option<Value>> {
@@ -205,21 +247,33 @@ pub mod fake {
                 .lock()
                 .unwrap()
                 .push((method, path.to_owned(), body.cloned()));
-            let route = self
-                .routes
-                .iter()
-                .filter(|(m, p, _, _)| *m == method && path.starts_with(p.as_str()))
-                .max_by_key(|(_, p, _, _)| p.len());
-            match route {
-                Some((_, _, status, body)) => Ok(Response {
-                    status: *status,
-                    location: None,
-                    content_type: "application/json".into(),
-                    basic_challenge: false,
-                    body: body.as_bytes().to_vec(),
-                }),
-                None => Err(HttpError::ConnectionFailed),
-            }
+            self.answer(method, path)
+        }
+
+        fn send_with(
+            &self,
+            method: Method,
+            _config: &ServiceConfig,
+            path: &str,
+            headers: &[(String, String)],
+            body: crate::core::http::Body<'_>,
+        ) -> Result<Response, HttpError> {
+            use crate::core::http::Body;
+            let recorded = match body {
+                Body::None => None,
+                Body::Json(v) => Some(v.clone()),
+                Body::Form(f) => Some(Value::Object(
+                    f.iter()
+                        .map(|(k, v)| ((*k).to_owned(), (*v).into()))
+                        .collect(),
+                )),
+            };
+            self.calls
+                .lock()
+                .unwrap()
+                .push((method, path.to_owned(), recorded));
+            self.sent_headers.lock().unwrap().push(headers.to_vec());
+            self.answer(method, path)
         }
 
         fn fetch_public(&self, _url: &str) -> Result<Vec<u8>, HttpError> {

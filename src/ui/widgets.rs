@@ -1,6 +1,7 @@
 //! Reusable drawing pieces: cards, posters, rows, buttons, tabs, bars and scrolling.
 use super::theme::*;
 use crate::graphics::renderer::{Color, Rect, Renderer, Texture, Weight};
+use std::cell::Cell;
 use std::collections::HashMap;
 
 pub struct Icons {
@@ -129,6 +130,29 @@ pub fn wrap(
     lines
 }
 
+/// Breaks text with no spaces (an address) into lines of at most `width`, anywhere.
+pub fn wrap_chars(
+    r: &Renderer,
+    value: &str,
+    size: f32,
+    width: f32,
+    max_lines: usize,
+) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for c in value.chars() {
+        let line = lines.last_mut().expect("one line");
+        line.push(c);
+        if r.measure(line, size, Weight::Regular) > width && line.chars().count() > 1 {
+            line.pop();
+            if lines.len() == max_lines {
+                break;
+            }
+            lines.push(c.to_string());
+        }
+    }
+    lines
+}
+
 pub fn paragraph(
     r: &mut Renderer,
     x: f32,
@@ -200,8 +224,16 @@ pub fn card(
 
 /// A section heading with the short accent bar above it.
 pub fn heading(r: &mut Renderer, x: f32, y: f32, title: &str) {
-    r.rounded(Rect::new(x, y, 80., 5.), 2.5, ACCENT);
     text(r, x, y + 16., title, TITLE, Weight::Semibold, TEXT);
+}
+
+/// A list area that reaches the bottom of the screen also takes the room `LIFT` frees there.
+pub fn to_bottom(area: Rect) -> Rect {
+    if area.bottom() >= 1000. {
+        Rect::new(area.x, area.y, area.w, area.h + LIFT)
+    } else {
+        area
+    }
 }
 
 pub fn progress(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
@@ -379,6 +411,18 @@ pub fn empty(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, messag
     text(r, x + 56., y + 6., message, BODY, Weight::Regular, MUTED);
 }
 
+/// `-ln(0.7) * 60`: the per-second rate that gives 0.3 of the distance per frame at 60 fps.
+const SCROLL_RATE: f32 = 21.4;
+
+thread_local! {
+    static FRAME_DT: Cell<f32> = const { Cell::new(1. / 60.) };
+}
+
+/// Seconds the current frame took, used by `Scroll::step`.
+pub fn set_frame_dt(seconds: f32) {
+    FRAME_DT.with(|dt| dt.set(seconds));
+}
+
 /// Smooth vertical (or horizontal) scrolling that keeps the focused item in view.
 #[derive(Default, Clone, Copy)]
 pub struct Scroll {
@@ -397,13 +441,22 @@ impl Scroll {
         }
     }
 
+    /// Scrolls to `target` (eased by `step`), for views that scroll by line rather than focus.
+    pub fn to(&mut self, target: f32) {
+        self.target = target.max(0.);
+    }
+
     pub fn reset(&mut self) {
         self.offset = 0.;
         self.target = 0.;
     }
 
+    /// Eases towards the target at the same speed whatever the frame rate. The main loop sets the
+    /// frame time with `set_frame_dt`; without it a frame is taken as 1/60 s.
     pub fn step(&mut self) {
-        self.offset += (self.target - self.offset) * 0.3;
+        // 0.3 per frame at 60 fps, expressed as a rate so slow frames catch up.
+        let k = 1. - (-FRAME_DT.with(Cell::get).clamp(0., 0.1) * SCROLL_RATE).exp();
+        self.offset += (self.target - self.offset) * k;
         if (self.target - self.offset).abs() < 0.5 {
             self.offset = self.target;
         }
@@ -481,6 +534,29 @@ impl Icons {
 mod tests {
     use super::*;
     use crate::ui::Key;
+
+    #[test]
+    fn scroll_easing_does_not_depend_on_the_frame_rate() {
+        let run = |fps: f32| {
+            set_frame_dt(1. / fps);
+            let mut scroll = Scroll::default();
+            scroll.follow(1000., 1100., 400.);
+            for _ in 0..(fps / 10.) as usize {
+                scroll.step();
+            }
+            set_frame_dt(1. / 60.);
+            scroll.offset
+        };
+        // A tenth of a second at 30, 60 and 120 fps lands in the same place.
+        let (a, b, c) = (run(30.), run(60.), run(120.));
+        assert!((a - b).abs() < 1.5 && (c - b).abs() < 1.5, "{a} {b} {c}");
+        // One 60 fps frame still moves 30% of the way.
+        let mut scroll = Scroll::default();
+        scroll.follow(1000., 1100., 400.);
+        let target = scroll.target;
+        scroll.step();
+        assert!((scroll.offset - target * 0.3).abs() < 0.01 * target);
+    }
 
     #[test]
     fn grid_navigation_stays_inside_the_grid() {

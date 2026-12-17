@@ -1,10 +1,18 @@
 //! App shell: opens a fullscreen GLES2 surface, loads settings and assets, and runs the
 //! event loop.
+#[cfg(target_os = "emscripten")]
+use brewdash::adapters::demo::DemoTransport;
+#[cfg(not(target_os = "emscripten"))]
+use brewdash::core::http::LiveTransport;
 use brewdash::{
     adapters::storage::{APP_ID, Storage},
-    core::http::LiveTransport,
     graphics::{renderer::Renderer, text::Fonts},
-    ui::{Key, app::App, format, theme, widgets::Icons},
+    ui::{
+        Key,
+        app::App,
+        format, theme,
+        widgets::{self, Icons},
+    },
 };
 use sdl2::{event::Event, keyboard::Keycode, mouse::MouseButton, video::GLProfile};
 use std::{
@@ -196,7 +204,62 @@ fn save_png(path: &std::path::Path, width: u32, height: u32) -> Result<(), Strin
         .map_err(|e| e.to_string())
 }
 
+/// Browser demo: settings that point every service at the invented data (written by the page
+/// into the in-memory file system), and the online lists routed there too.
+#[cfg(target_os = "emscripten")]
+fn demo_environment() {
+    // SAFETY: single-threaded, before anything reads the environment.
+    unsafe {
+        std::env::set_var("BREWDASH_SETTINGS", "/demo/settings.json");
+        std::env::set_var("BREWDASH_TMDB_URL", "http://demo.invalid/tmdb/3");
+        std::env::set_var("BREWDASH_TRAKT_URL", "http://demo.invalid/trakt");
+        std::env::set_var("BREWDASH_TVMAZE_URL", "http://demo.invalid/tvmaze");
+        std::env::set_var("BREWDASH_ANILIST_URL", "http://demo.invalid/anilist");
+    }
+}
+
+/// Runs one frame per browser animation frame. The closure is leaked on purpose: the browser
+/// owns the loop and `run` never returns.
+#[cfg(target_os = "emscripten")]
+fn run_loop(frame: impl FnMut() -> Result<bool, String> + 'static) -> Result<(), String> {
+    unsafe extern "C" {
+        fn emscripten_set_main_loop_arg(
+            func: extern "C" fn(*mut std::ffi::c_void),
+            arg: *mut std::ffi::c_void,
+            fps: i32,
+            simulate_infinite_loop: i32,
+        );
+        fn emscripten_cancel_main_loop();
+    }
+    type Frame = Box<dyn FnMut() -> Result<bool, String>>;
+    extern "C" fn tick(arg: *mut std::ffi::c_void) {
+        // SAFETY: `arg` is the leaked `Frame` below, used only from the browser's main thread.
+        let frame = unsafe { &mut *(arg as *mut Frame) };
+        match frame() {
+            Ok(true) => {}
+            Ok(false) => unsafe { emscripten_cancel_main_loop() },
+            Err(error) => {
+                eprintln!("BrewDash: {error}");
+                unsafe { emscripten_cancel_main_loop() }
+            }
+        }
+    }
+    let boxed: Frame = Box::new(frame);
+    let arg = Box::into_raw(Box::new(boxed)) as *mut std::ffi::c_void;
+    // SAFETY: fps 0 = requestAnimationFrame; simulate_infinite_loop keeps locals alive.
+    unsafe { emscripten_set_main_loop_arg(tick, arg, 0, 1) };
+    Ok(())
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn run_loop(mut frame: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
+    while frame()? {}
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
+    #[cfg(target_os = "emscripten")]
+    demo_environment();
     let options = parse_options(std::env::args().skip(1))?;
     format::init_local_offset();
     let webos = cfg!(feature = "webos");
@@ -260,21 +323,32 @@ fn run() -> Result<(), String> {
     let mut app = App::new(
         settings,
         Some(storage),
+        #[cfg(not(target_os = "emscripten"))]
         Arc::new(LiveTransport::new()),
+        #[cfg(target_os = "emscripten")]
+        Arc::new(DemoTransport),
         icons,
     );
     // Scripted keys are pressed one every 20 frames after a short warm-up, so data can load.
     let mut script = options.script.clone().into_iter();
 
-    let mut _events = sdl.event_pump()?;
+    let _events = sdl.event_pump()?;
     let mut frame = 0u64;
     let mut last = Instant::now();
     let mut last_input = Instant::now();
     // When OK went down, and whether the hold already opened options.
     let mut ok_down: Option<(Instant, bool)> = None;
-    while !app.quit {
-        // Draw at full rate while someone is using the remote, then idle gently.
-        let idle = last_input.elapsed() > Duration::from_secs(10) && ok_down.is_none();
+    run_loop(move || {
+        // Keep SDL, the GL context and the event pump alive for as long as the loop runs.
+        let _ = (&sdl, &video, &_context, &_events);
+        if app.quit {
+            return Ok(false);
+        }
+        // Draw at full rate while someone is using the remote, then idle gently (never block
+        // in a browser: the page would freeze).
+        let idle = !cfg!(target_os = "emscripten")
+            && last_input.elapsed() > Duration::from_secs(10)
+            && ok_down.is_none();
         let mut next = if idle {
             sdl_events::wait(100, webos)
         } else {
@@ -348,6 +422,12 @@ fn run() -> Result<(), String> {
         {
             app.key(key);
         }
+        // Scripted runs (screenshots) keep a fixed frame time so they come out the same each time.
+        widgets::set_frame_dt(if options.frames.is_some() {
+            1. / 60.
+        } else {
+            dt as f32
+        });
         app.update(dt);
         let (width, height) = window.drawable_size();
         renderer.begin(width, height, theme::BG);
@@ -359,11 +439,8 @@ fn run() -> Result<(), String> {
             save_png(path, width, height)?;
         }
         window.gl_swap_window();
-        if finished {
-            break;
-        }
-    }
-    Ok(())
+        Ok(!finished)
+    })
 }
 
 fn main() {

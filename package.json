@@ -1,6 +1,6 @@
 {
   "name": "brewdash",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Native webOS dashboard and remote for SABnzbd, Radarr, Sonarr and Seerr",
   "license": "Apache-2.0",
