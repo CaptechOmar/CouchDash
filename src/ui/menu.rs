@@ -51,6 +51,11 @@ impl Menu {
         }
     }
 
+    pub fn focused(mut self, index: usize) -> Self {
+        self.focus = index.min(self.items.len().saturating_sub(1));
+        self
+    }
+
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = subtitle.into();
         self

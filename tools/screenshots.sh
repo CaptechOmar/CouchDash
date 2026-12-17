@@ -71,3 +71,5 @@ shotx myspeed "back,down,down,down,down,down,down,down,down,down,ok" 420
 shotx dashdot "back,down,down,down,down,down,down,down,down,down,down,ok" 600
 shotx rail-all "back,down,down" 120
 shotx settings-all "back,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down" 1100
+shotx dashboard-services "down,down,down,down,down" 420
+shotx dashboard-customise "down,right,right,right,right,right,right,ok" 420

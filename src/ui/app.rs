@@ -55,9 +55,14 @@ impl Section {
     ];
 
     /// The service of a section that only appears in the side menu once that service is
-    /// enabled. The older sections always appear.
+    /// enabled.
     pub fn optional_service(self) -> Option<ServiceKind> {
         match self {
+            Self::Sabnzbd => Some(ServiceKind::Sabnzbd),
+            Self::Radarr => Some(ServiceKind::Radarr),
+            Self::Sonarr => Some(ServiceKind::Sonarr),
+            Self::Seerr => Some(ServiceKind::Seerr),
+            Self::Pihole => Some(ServiceKind::Pihole),
             Self::Adguard => Some(ServiceKind::Adguard),
             Self::Myspeed => Some(ServiceKind::Myspeed),
             Self::Dashdot => Some(ServiceKind::Dashdot),
@@ -612,12 +617,6 @@ fn draw_rail(
 
 /// The expanded rail with labels, shown while it has focus.
 fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, focus: usize) {
-    r.gradient(
-        Rect::new(0., 0., RAIL_OPEN_W + 200., 1080.),
-        0.,
-        BG.alpha(0.96),
-        BG.alpha(0.96),
-    );
     r.fill(Rect::new(0., 0., RAIL_OPEN_W, 1080.), RAIL);
     widgets::text(r, 40., 56., "BrewDash", H2, Weight::Semibold, TEXT);
     let (step, size) = rail_metrics(items.len());
@@ -656,12 +655,11 @@ mod tests {
     use crate::domain::api::fake::Fake;
 
     fn app() -> App {
-        App::new(
-            Settings::default(),
-            None,
-            Arc::new(Fake::new()),
-            Icons::empty(),
-        )
+        let mut settings = Settings::default();
+        for kind in ServiceKind::ALL {
+            settings.get_mut(kind).enabled = true;
+        }
+        App::new(settings, None, Arc::new(Fake::new()), Icons::empty())
     }
 
     #[test]
@@ -672,12 +670,12 @@ mod tests {
         app.key(Key::Back);
         assert_eq!(
             app.current().1,
-            Some(8),
+            Some(12),
             "Back from a section focuses the rail"
         );
-        app.key(Key::Up);
-        app.key(Key::Up);
-        app.key(Key::Up);
+        for _ in 0..6 {
+            app.key(Key::Up);
+        }
         app.key(Key::Ok);
         assert_eq!(app.current(), (Section::Seerr, None));
         app.key(Key::Back);
@@ -708,9 +706,9 @@ mod tests {
     fn the_pointer_focuses_and_clicks_rail_items() {
         let mut app = app();
         crate::ui::clear_hits();
-        crate::ui::hit(Rect::new(0., 300., 120., 110.), crate::ui::zone::RAIL, 3);
+        crate::ui::hit(Rect::new(0., 300., 120., 110.), crate::ui::zone::RAIL, 4);
         assert!(app.pointer(50., 350.));
-        assert_eq!(app.current().1, Some(3));
+        assert_eq!(app.current().1, Some(4));
         app.click(50., 350.);
         assert_eq!(app.current(), (Section::Radarr, None));
         assert!(!app.pointer(1000., 10.), "nothing under the pointer");

@@ -1,5 +1,6 @@
 //! The dashboard: stacked cards with what matters across all four services.
 use super::common::{arr_poster, public_poster};
+use super::dash_cards::Services;
 use super::online::{Online, Row, open_title};
 use super::radarr::MovieDetail;
 use super::sabnzbd::{chart, options_menu};
@@ -35,14 +36,20 @@ enum Card {
     Missing,
     Requests,
     Online(Row),
+    /// A monitoring service with a card of its own (AdGuard, MySpeed, dashdot, qBittorrent).
+    Service(ServiceKind),
     Setup(ServiceKind),
 }
 
 impl Card {
     /// The default order; the user can move and hide cards (Setup cards always come last).
-    const DEFAULT: [Card; 17] = [
+    const DEFAULT: [Card; 21] = [
         Card::Quick,
         Card::Downloads,
+        Card::Service(ServiceKind::Adguard),
+        Card::Service(ServiceKind::Myspeed),
+        Card::Service(ServiceKind::Dashdot),
+        Card::Service(ServiceKind::Qbittorrent),
         Card::Airing,
         Card::Recent,
         Card::Requests,
@@ -70,6 +77,12 @@ impl Card {
             Card::Missing => "missing",
             Card::Requests => "requests",
             Card::Online(row) => row.key(),
+            Card::Service(kind) => match kind {
+                ServiceKind::Adguard => "adguard",
+                ServiceKind::Myspeed => "myspeed",
+                ServiceKind::Dashdot => "dashdot",
+                _ => "qbittorrent",
+            },
             Card::Setup(_) => "setup",
         }
     }
@@ -84,6 +97,12 @@ impl Card {
             Card::Missing => "Missing movies",
             Card::Requests => "Pending requests",
             Card::Online(row) => row.title(),
+            Card::Service(kind) => match kind {
+                ServiceKind::Adguard => "AdGuard Home",
+                ServiceKind::Myspeed => "MySpeed",
+                ServiceKind::Dashdot => "dashdot",
+                _ => "qBittorrent",
+            },
             Card::Setup(_) => "Set up",
         }
     }
@@ -143,6 +162,7 @@ pub struct Dashboard {
     )>,
     coming: Loader<Vec<radarr::Movie>>,
     online: Online,
+    services: Services,
 }
 
 fn recent(app: Arr, records: Vec<arr::HistoryRecord>) -> Vec<Recent> {
@@ -175,6 +195,7 @@ impl Dashboard {
                 Card::Coming | Card::Missing => has(ServiceKind::Radarr),
                 Card::Requests => has(ServiceKind::Seerr),
                 Card::Online(row) => Online::available(*row, ctx),
+                Card::Service(kind) => has(*kind),
                 Card::Setup(_) => false,
             })
             .collect();
@@ -228,6 +249,8 @@ impl Dashboard {
             None,
         ];
         (0..QUICK.len())
+            // "My sites" (the last one) is in the side menu, and the row needs the room.
+            .filter(|&n| n + 1 < QUICK.len())
             .filter(|&n| needs[n].is_none_or(|k| ctx.configured(k)))
             .collect()
     }
@@ -250,7 +273,9 @@ impl Dashboard {
             Card::Missing => self.missing().len(),
             Card::Online(row) => self.online.titles(row).len(),
             // The search bar, then the buttons.
-            Card::Quick => Self::quick_buttons(ctx).len() + 1,
+            // The search bar, the buttons, then Customise.
+            Card::Quick => Self::quick_buttons(ctx).len() + 2,
+            Card::Service(_) => 1,
             _ => 0,
         }
     }
@@ -319,6 +344,14 @@ impl Dashboard {
                 save_order(down),
             ));
         }
+        items.push(Item::new("Customise the dashboard", "settings-outline", {
+            let cards: Vec<_> = Self::available(ctx)
+                .iter()
+                .map(|c| (c.key(), c.label()))
+                .collect();
+            let hidden = ctx.settings.dashboard_hidden.clone();
+            move |_| Action::Push(Box::new(customise_menu(cards, hidden, 0)))
+        }));
         items.push(Item::new("Hide this card", "eye-off-outline", move |ctx| {
             let mut settings = ctx.settings.clone();
             if !settings.dashboard_hidden.iter().any(|h| h == key) {
@@ -380,6 +413,7 @@ fn next_release(m: &radarr::Movie, from: &str) -> Option<String> {
 fn card_height(card: Card) -> f32 {
     match card {
         Card::Downloads => 380.,
+        Card::Service(_) => 330.,
         Card::Quick => 236.,
         Card::Airing
         | Card::Recent
@@ -389,6 +423,54 @@ fn card_height(card: Card) -> f32 {
         | Card::Online(_) => 448.,
         Card::Setup(_) => 150.,
     }
+}
+
+/// Every card with a switch to show or hide it. Choosing one saves and reopens the list on the
+/// same row, so several can be switched in a row.
+fn customise_menu(
+    cards: Vec<(&'static str, &'static str)>,
+    hidden: Vec<String>,
+    focus: usize,
+) -> crate::ui::menu::Menu {
+    use crate::ui::menu::{Item, Menu};
+    let items = cards
+        .iter()
+        .enumerate()
+        .map(|(n, (key, label))| {
+            let shown = !hidden.iter().any(|h| h == key);
+            let (cards, hidden, key) = (cards.clone(), hidden.clone(), *key);
+            Item::new(
+                if shown {
+                    label.to_string()
+                } else {
+                    format!("{label} (hidden)")
+                },
+                if shown {
+                    "eye-outline"
+                } else {
+                    "eye-off-outline"
+                },
+                move |ctx| {
+                    let mut settings = ctx.settings.clone();
+                    if shown {
+                        settings.dashboard_hidden.push(key.to_owned());
+                    } else {
+                        settings.dashboard_hidden.retain(|h| h != key);
+                    }
+                    let next = settings.dashboard_hidden.clone();
+                    let _ = hidden;
+                    Action::Many(vec![
+                        Action::SaveSettings(Box::new(settings)),
+                        Action::Push(Box::new(customise_menu(cards, next, n))),
+                    ])
+                },
+            )
+            .checked(shown)
+        })
+        .collect();
+    Menu::new("Customise the dashboard", items)
+        .subtitle("Choose a card to show or hide it. Hold OK on a card to move it.")
+        .focused(focus)
 }
 
 fn pihole_menu() -> crate::ui::menu::Menu {
@@ -570,6 +652,14 @@ impl Dashboard {
             }
             4 => Action::Many(vec![Action::Go(Section::Settings), Action::StartPhone]),
             5 => Action::Go(Section::Sites),
+            6 => Action::Push(Box::new(customise_menu(
+                Self::available(ctx)
+                    .into_iter()
+                    .map(|c| (c.key(), c.label()))
+                    .collect(),
+                ctx.settings.dashboard_hidden.clone(),
+                0,
+            ))),
             _ => Action::Toast("Set that service up first".into()),
         }
     }
@@ -615,6 +705,15 @@ impl Screen for Dashboard {
             })
             .collect();
         self.online.update(ctx, &wanted);
+        let services: Vec<ServiceKind> = self
+            .cards(ctx)
+            .into_iter()
+            .filter_map(|c| match c {
+                Card::Service(kind) => Some(kind),
+                _ => None,
+            })
+            .collect();
+        self.services.update(ctx, &services);
         if ctx.configured(ServiceKind::Radarr) {
             let c = ctx.config(ServiceKind::Radarr).clone();
             if self.coming.due(ctx.jobs, ctx.time, 900.) {
@@ -743,9 +842,11 @@ impl Screen for Dashboard {
                     }
                     Card::Quick => {
                         // Column 0 is the search bar; the rest are the visible buttons.
+                        let buttons = Self::quick_buttons(ctx);
                         let action = match index {
                             0 => Some(0),
-                            n => Self::quick_buttons(ctx).get(n - 1).map(|b| b + 1),
+                            n if n == buttons.len() + 1 => Some(QUICK.len() + 1),
+                            n => buttons.get(n - 1).map(|b| b + 1),
                         };
                         match action {
                             Some(a) => self.quick(ctx, a),
@@ -764,6 +865,12 @@ impl Screen for Dashboard {
                         Some(t) => open_title(ctx, t),
                         None => Action::None,
                     },
+                    Card::Service(kind) => Action::Go(match kind {
+                        ServiceKind::Adguard => Section::Adguard,
+                        ServiceKind::Myspeed => Section::Myspeed,
+                        ServiceKind::Dashdot => Section::Dashdot,
+                        _ => Section::Qbittorrent,
+                    }),
                     Card::Setup(_) => Action::Go(Section::Settings),
                 };
             }
@@ -853,6 +960,10 @@ impl Screen for Dashboard {
                     }
                     continue;
                 }
+                Card::Service(kind) => {
+                    self.services.draw(r, ctx, *kind, rect, focused);
+                    continue;
+                }
                 Card::Quick => {
                     r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
                     let bar = Rect::new(rect.x + 30., rect.y + 30., rect.w - 60., 80.);
@@ -896,6 +1007,18 @@ impl Screen for Dashboard {
                         crate::ui::hit(b, crate::ui::zone::ROWS + i as u16, n + 1);
                         x += w + 16.;
                     }
+                    let side = 64.;
+                    let b = Rect::new(rect.right() - 30. - side, bar.bottom() + 22., side, side);
+                    let n = Self::quick_buttons(ctx).len() + 1;
+                    let on = focused && n == column;
+                    r.rounded(b, side / 2., if on { TEXT } else { PANEL_HI });
+                    ctx.icons.draw(
+                        r,
+                        "settings-outline",
+                        Rect::new(b.x + 14., b.y + 14., 36., 36.),
+                        if on { BG } else { TEXT },
+                    );
+                    crate::ui::hit(b, crate::ui::zone::ROWS + i as u16, n);
                     continue;
                 }
                 Card::Airing
