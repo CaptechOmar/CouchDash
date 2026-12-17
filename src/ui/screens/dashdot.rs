@@ -287,34 +287,7 @@ impl Screen for Dashdot {
             Weight::Semibold,
             ACCENT,
         );
-        let area = Rect::new(
-            rect.x + 30.,
-            body + 56.,
-            rect.w - 60.,
-            (rect.bottom() - body - 56. - 150.).max(40.),
-        );
-        // Speeds against what the link can carry, under the history.
-        let scale = if info.net_capacity > 0. {
-            info.net_capacity
-        } else {
-            load.down.unwrap_or(0.).max(load.up.unwrap_or(0.)).max(1e6)
-        };
-        for (n, (label, value, color)) in
-            [("Download", load.down, BLUE), ("Upload", load.up, ACCENT)]
-                .into_iter()
-                .enumerate()
-        {
-            stats::gauge_row(
-                r,
-                area.x,
-                rect.bottom() - 110. + n as f32 * 44.,
-                area.w,
-                label,
-                value.unwrap_or(0.) / scale,
-                &value.map_or("–".into(), format::speed),
-                color,
-            );
-        }
+        let area = chart(rect, body);
         let peak = self.down.iter().chain(&self.up).copied().fold(1., f64::max);
         stats::area_chart(r, area, &self.down, Some(peak), BLUE as Color);
         stats::area_chart(r, area, &self.up, Some(peak), ACCENT);

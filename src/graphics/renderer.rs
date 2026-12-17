@@ -130,6 +130,10 @@ pub struct Renderer {
     pub fonts: Fonts,
     /// Physical pixels per logical pixel.
     pub scale: f32,
+    /// The scale of the window itself, before any view zoom.
+    base: f32,
+    /// Where the view's origin is, in physical pixels.
+    shift: (f32, f32),
     pub width: u32,
     pub height: u32,
     clips: Vec<Rect>,
@@ -223,6 +227,8 @@ impl Renderer {
                 atlas,
                 fonts,
                 scale: 1.,
+                base: 1.,
+                shift: (0., 0.),
                 width: 1920,
                 height: 1080,
                 clips: Vec::new(),
@@ -233,7 +239,9 @@ impl Renderer {
     pub fn begin(&mut self, width: u32, height: u32, clear: Color) {
         self.width = width.max(1);
         self.height = height.max(1);
-        self.scale = (width as f32 / 1920.).min(height as f32 / 1080.);
+        self.base = (width as f32 / 1920.).min(height as f32 / 1080.);
+        self.scale = self.base;
+        self.shift = (0., 0.);
         self.clips.clear();
         // SAFETY: GL calls on the current context.
         unsafe {
@@ -244,6 +252,18 @@ impl Renderer {
             gl::UseProgram(self.program);
             gl::Uniform2f(self.u_size, width as f32, height as f32);
         }
+    }
+
+    /// Draws what follows shrunk by `zoom` and moved by (`dx`, `dy`) logical pixels, until
+    /// `reset_view`. Used to make room for the side menu while it is wide. Call it with no clip
+    /// active.
+    pub fn set_view(&mut self, zoom: f32, dx: f32, dy: f32) {
+        self.scale = self.base * zoom;
+        self.shift = (dx * self.base, dy * self.base);
+    }
+
+    pub fn reset_view(&mut self) {
+        self.set_view(1., 0., 0.);
     }
 
     pub fn end(&mut self) {
@@ -344,7 +364,12 @@ impl Renderer {
 
     fn phys(&self, r: Rect) -> Rect {
         let s = self.scale;
-        Rect::new(r.x * s, r.y * s, r.w * s, r.h * s)
+        Rect::new(
+            r.x * s + self.shift.0,
+            r.y * s + self.shift.1,
+            r.w * s,
+            r.h * s,
+        )
     }
 
     pub fn fill(&mut self, r: Rect, color: Color) {
@@ -508,8 +533,8 @@ impl Renderer {
         }
         self.upload_glyphs();
         let ascent = self.fonts.ascent(weight, px as f32);
-        let origin_x = (x * self.scale).round();
-        let baseline = (y * self.scale + ascent).round();
+        let origin_x = (x * self.scale + self.shift.0).round();
+        let baseline = (y * self.scale + self.shift.1 + ascent).round();
         let atlas = self.atlas.id;
         let inv = 1. / ATLAS as f32;
         let mut width = 0.;

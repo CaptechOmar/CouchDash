@@ -219,10 +219,10 @@ impl Dashboard {
             .into_iter()
             .filter(|card| !is_hidden(hidden, *card))
             .collect();
-        for kind in ServiceKind::ALL {
-            if !has(kind) {
-                cards.push(Card::Setup(kind));
-            }
+        // Services that are not set up get no card. Only when nothing is set up at all does one
+        // card point the way to Settings.
+        if !ServiceKind::ALL.into_iter().any(has) {
+            cards.push(Card::Setup(ServiceKind::Sabnzbd));
         }
         cards
     }
@@ -868,6 +868,7 @@ impl Screen for Dashboard {
                 ctx.jobs
                     .action(message, move |t| sabnzbd::run(t, &c, &action));
             }
+            Key::Menu if matches!(card, Card::Setup(_)) => {}
             Key::Menu => return Action::Push(Box::new(self.arrange_menu(ctx, card))),
             Key::Ok => {
                 let index = *column;
@@ -1251,13 +1252,14 @@ impl Screen for Dashboard {
                     r.pop_clip();
                 }
                 Card::Setup(kind) => {
+                    let _ = kind;
                     let body = widgets::card(
                         r,
                         ctx.icons,
                         rect,
                         "settings-outline",
-                        &format!("Enable {}", kind.name()),
-                        &format!("{} is not set up", kind.name()),
+                        "Welcome",
+                        "No services are set up yet",
                     );
                     widgets::text(
                         r,

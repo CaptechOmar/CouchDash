@@ -146,6 +146,8 @@ pub struct App {
     frame: f64,
     /// Where the side menu's highlight is, as a (fractional) entry number, while it glides.
     rail_pos: Option<f32>,
+    /// How far the side menu has widened, 0 (icons only) to 1 (with labels).
+    rail_open: Option<f32>,
     exit_armed: f64,
     pub quit: bool,
 }
@@ -174,6 +176,7 @@ impl App {
             time: 0.,
             frame: 0.,
             rail_pos: None,
+            rail_open: None,
             exit_armed: f64::NEG_INFINITY,
             quit: false,
         };
@@ -518,6 +521,7 @@ impl App {
             toasts,
             frame,
             rail_pos,
+            rail_open,
             ..
         } = self;
         let mut ctx = Ctx {
@@ -540,23 +544,51 @@ impl App {
             None => goal,
         };
         *rail_pos = Some(if (goal - at).abs() < 0.002 { goal } else { at });
-        draw_rail(r, &ctx, &items, section, rail, at, stack.is_empty());
+        // The side menu widens while it has focus, and the page shrinks to make room.
+        let wide = if rail.is_some() && stack.is_empty() {
+            1.
+        } else {
+            0.
+        };
+        let open = match *rail_open {
+            Some(open) => open + (wide - open) * (1. - (-frame.clamp(0., 0.1) * 16.).exp() as f32),
+            None => wide,
+        };
+        let open = if (wide - open).abs() < 0.003 {
+            wide
+        } else {
+            open
+        };
+        *rail_open = Some(open);
+        let width = RAIL_W + (RAIL_OPEN_W - RAIL_W) * open;
+        let zoom = (1920. - width) / (1920. - RAIL_W);
+        let shift = width - RAIL_W * zoom;
+        if !stack.is_empty() {
+            draw_rail(r, &ctx, &items, section, at, open);
+        }
         // Only the top screen keeps pointer targets, so each draw starts a fresh list.
         if first.is_none()
             && let Some(screen) = sections[section.index()].as_mut()
         {
             super::clear_hits();
+            let shrunk = stack.is_empty() && open > 0.001;
+            if shrunk {
+                r.set_view(zoom, shift, 0.);
+            }
             screen.draw(r, &mut ctx);
+            if shrunk {
+                r.reset_view();
+                super::transform_hits(0, zoom, shift, 0.);
+            }
+        }
+        if stack.is_empty() {
+            draw_rail(r, &ctx, &items, section, at, open);
         }
         for screen in &mut stack[first.unwrap_or(0)..] {
             super::clear_hits();
             screen.draw(r, &mut ctx);
         }
-        if rail.is_some() && stack.is_empty() {
-            draw_rail_open(r, &ctx, &items, section, at);
-        }
         if stack.is_empty() {
-            let width = if rail.is_some() { RAIL_OPEN_W } else { RAIL_W };
             let (step, _) = rail_metrics(items.len());
             for i in 0..items.len() {
                 super::hit(
@@ -602,76 +634,80 @@ impl App {
 const RAIL_START: f32 = 136.;
 const RAIL_STEP: f32 = 93.;
 
-fn draw_rail(
-    r: &mut Renderer,
-    ctx: &Ctx,
-    items: &[Section],
-    section: Section,
-    rail: Option<usize>,
-    at: f32,
-    active: bool,
-) {
-    r.fill(Rect::new(0., 0., RAIL_W, 1080.), RAIL);
+/// The side menu. `open` is 0 for the narrow icon strip and 1 for the wide one with labels; in
+/// between, the strip is growing or shrinking and the labels fade in.
+fn draw_rail(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, at: f32, open: f32) {
+    let lerp = |closed: f32, wide: f32| closed + (wide - closed) * open;
+    r.fill(Rect::new(0., 0., lerp(RAIL_W, RAIL_OPEN_W), 1080.), RAIL);
     ctx.icons
         .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
-    let (step, size) = rail_metrics(items.len());
-    for (i, s) in items.iter().enumerate() {
-        let y = RAIL_START + i as f32 * step;
-        let selected = *s == section;
-        let focused = active && rail == Some(i);
-        let tile = Rect::new((RAIL_W - size) / 2., y, size, size);
-        if selected {
-            r.rounded(tile, size * 0.28, PANEL_HI);
-        }
-        let color = if selected || focused { TEXT } else { MUTED };
-        ctx.icons.draw(r, s.icon(), tile.inset(size / 4.), color);
-        if selected {
-            r.rounded(Rect::new(0., y + size * 0.22, 5., size * 0.56), 2.5, ACCENT);
-        }
+    let fade = ((open - 0.4) / 0.6).clamp(0., 1.);
+    if fade > 0. {
+        widgets::text(
+            r,
+            108.,
+            56.,
+            "BrewDash",
+            H2,
+            Weight::Semibold,
+            TEXT.alpha(fade),
+        );
     }
-    if active && rail.is_some() {
-        let tile = Rect::new((RAIL_W - size) / 2., RAIL_START + at * step, size, size);
-        widgets::focus_ring(r, tile, size * 0.28);
-    }
-}
-
-/// The expanded rail with labels, shown while it has focus.
-fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, at: f32) {
-    r.fill(Rect::new(0., 0., RAIL_OPEN_W, 1080.), RAIL);
-    widgets::text(r, 40., 56., "BrewDash", H2, Weight::Semibold, TEXT);
     let (step, size) = rail_metrics(items.len());
-    let icon = (size * 0.55).round();
-    // The white highlight slides between entries instead of jumping.
+    let (row_x, row_w) = (
+        lerp((RAIL_W - size) / 2., 20.),
+        lerp(size, RAIL_OPEN_W - 40.),
+    );
+    let icon = lerp(size / 2., (size * 0.55).round());
     if let Some(i) = items.iter().position(|s| *s == section) {
-        let row = Rect::new(20., RAIL_START + i as f32 * step, RAIL_OPEN_W - 40., size);
-        r.rounded(row, size * 0.28, PANEL_HI);
+        let y = RAIL_START + i as f32 * step;
+        r.rounded(Rect::new(row_x, y, row_w, size), size * 0.28, PANEL_HI);
+        r.rounded(Rect::new(0., y + size * 0.22, 5., size * 0.56), 2.5, ACCENT);
     }
-    let highlight = Rect::new(20., RAIL_START + at * step, RAIL_OPEN_W - 40., size);
-    r.rounded(highlight, size * 0.28, TEXT);
+    // The white highlight glides between entries while the menu has focus.
+    if open > 0.001 {
+        let y = RAIL_START + at * step;
+        r.rounded(
+            Rect::new(row_x, y, row_w, size),
+            size * 0.28,
+            TEXT.alpha(open),
+        );
+    }
     let nearest = at.round() as usize;
     for (i, s) in items.iter().enumerate() {
         let y = RAIL_START + i as f32 * step;
-        let row = Rect::new(20., y, RAIL_OPEN_W - 40., size);
-        let focused = i == nearest;
-        let color = if focused { BG } else { TEXT };
+        let focused = open > 0.5 && i == nearest;
+        let color = if focused {
+            BG
+        } else if *s == section {
+            TEXT
+        } else {
+            MUTED.mix(TEXT, open)
+        };
         ctx.icons.draw(
             r,
             s.icon(),
-            Rect::new(row.x + 20., row.y + (size - icon) / 2., icon, icon),
+            Rect::new(
+                lerp((RAIL_W - size / 2.) / 2., 40.),
+                y + (size - icon) / 2.,
+                icon,
+                icon,
+            ),
             color,
         );
-        widgets::text(
-            r,
-            row.x + 80.,
-            row.y + (size - BODY) / 2. - 4.,
-            s.label(),
-            BODY,
-            Weight::Semibold,
-            color,
-        );
+        if fade > 0. {
+            widgets::text(
+                r,
+                100.,
+                y + (size - BODY) / 2. - 4.,
+                s.label(),
+                BODY,
+                Weight::Semibold,
+                color.alpha(fade),
+            );
+        }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

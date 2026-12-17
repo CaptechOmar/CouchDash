@@ -136,6 +136,25 @@ pub fn hit(rect: crate::graphics::renderer::Rect, zone: u16, index: usize) {
     HITS.with(|h| h.borrow_mut().push((rect, Hit { zone, index })));
 }
 
+/// How many targets are registered so far.
+pub fn hits_len() -> usize {
+    HITS.with(|h| h.borrow().len())
+}
+
+/// Moves the targets registered since `from` the way `Renderer::set_view` moved what was drawn.
+pub fn transform_hits(from: usize, zoom: f32, dx: f32, dy: f32) {
+    HITS.with(|h| {
+        for (r, _) in h.borrow_mut().iter_mut().skip(from) {
+            *r = crate::graphics::renderer::Rect::new(
+                r.x * zoom + dx,
+                r.y * zoom + dy,
+                r.w * zoom,
+                r.h * zoom,
+            );
+        }
+    });
+}
+
 pub fn clear_hits() {
     HITS.with(|h| h.borrow_mut().clear());
 }
