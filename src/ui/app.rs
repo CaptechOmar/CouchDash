@@ -142,6 +142,10 @@ pub struct App {
     conn: [ConnState; SERVICE_COUNT],
     tests: [Option<Ticket<ConnState>>; SERVICE_COUNT],
     time: f64,
+    /// Seconds the last frame took, for animations.
+    frame: f64,
+    /// Where the side menu's highlight is, as a (fractional) entry number, while it glides.
+    rail_pos: Option<f32>,
     exit_armed: f64,
     pub quit: bool,
 }
@@ -168,6 +172,8 @@ impl App {
             conn: std::array::from_fn(|_| ConnState::NotConfigured),
             tests: Default::default(),
             time: 0.,
+            frame: 0.,
+            rail_pos: None,
             exit_armed: f64::NEG_INFINITY,
             quit: false,
         };
@@ -364,6 +370,7 @@ impl App {
     /// Per-frame work before drawing. `dt` is seconds since the last frame.
     pub fn update(&mut self, dt: f64) {
         self.time += dt;
+        self.frame = dt;
         self.jobs.poll();
         for message in std::mem::take(&mut self.jobs.toasts) {
             self.toast(message);
@@ -509,6 +516,8 @@ impl App {
             time,
             stack,
             toasts,
+            frame,
+            rail_pos,
             ..
         } = self;
         let mut ctx = Ctx {
@@ -522,7 +531,16 @@ impl App {
         };
         let first = stack.iter().rposition(|s| !s.overlay());
         let items = Section::visible(ctx.settings);
-        draw_rail(r, &ctx, &items, section, rail, stack.is_empty());
+        // The highlight glides to the focused entry (or rests on the current section).
+        let goal = rail
+            .or_else(|| items.iter().position(|s| *s == section))
+            .unwrap_or(0) as f32;
+        let at = match *rail_pos {
+            Some(at) => at + (goal - at) * (1. - (-frame.clamp(0., 0.1) * 24.).exp() as f32),
+            None => goal,
+        };
+        *rail_pos = Some(if (goal - at).abs() < 0.002 { goal } else { at });
+        draw_rail(r, &ctx, &items, section, rail, at, stack.is_empty());
         // Only the top screen keeps pointer targets, so each draw starts a fresh list.
         if first.is_none()
             && let Some(screen) = sections[section.index()].as_mut()
@@ -535,7 +553,7 @@ impl App {
             screen.draw(r, &mut ctx);
         }
         if rail.is_some() && stack.is_empty() {
-            draw_rail_open(r, &ctx, &items, section, rail.unwrap_or(0));
+            draw_rail_open(r, &ctx, &items, section, at);
         }
         if stack.is_empty() {
             let width = if rail.is_some() { RAIL_OPEN_W } else { RAIL_W };
@@ -590,6 +608,7 @@ fn draw_rail(
     items: &[Section],
     section: Section,
     rail: Option<usize>,
+    at: f32,
     active: bool,
 ) {
     r.fill(Rect::new(0., 0., RAIL_W, 1080.), RAIL);
@@ -604,32 +623,36 @@ fn draw_rail(
         if selected {
             r.rounded(tile, size * 0.28, PANEL_HI);
         }
-        if focused {
-            widgets::focus_ring(r, tile, size * 0.28);
-        }
         let color = if selected || focused { TEXT } else { MUTED };
         ctx.icons.draw(r, s.icon(), tile.inset(size / 4.), color);
         if selected {
             r.rounded(Rect::new(0., y + size * 0.22, 5., size * 0.56), 2.5, ACCENT);
         }
     }
+    if active && rail.is_some() {
+        let tile = Rect::new((RAIL_W - size) / 2., RAIL_START + at * step, size, size);
+        widgets::focus_ring(r, tile, size * 0.28);
+    }
 }
 
 /// The expanded rail with labels, shown while it has focus.
-fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, focus: usize) {
+fn draw_rail_open(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, at: f32) {
     r.fill(Rect::new(0., 0., RAIL_OPEN_W, 1080.), RAIL);
     widgets::text(r, 40., 56., "BrewDash", H2, Weight::Semibold, TEXT);
     let (step, size) = rail_metrics(items.len());
     let icon = (size * 0.55).round();
+    // The white highlight slides between entries instead of jumping.
+    if let Some(i) = items.iter().position(|s| *s == section) {
+        let row = Rect::new(20., RAIL_START + i as f32 * step, RAIL_OPEN_W - 40., size);
+        r.rounded(row, size * 0.28, PANEL_HI);
+    }
+    let highlight = Rect::new(20., RAIL_START + at * step, RAIL_OPEN_W - 40., size);
+    r.rounded(highlight, size * 0.28, TEXT);
+    let nearest = at.round() as usize;
     for (i, s) in items.iter().enumerate() {
         let y = RAIL_START + i as f32 * step;
         let row = Rect::new(20., y, RAIL_OPEN_W - 40., size);
-        let focused = i == focus;
-        if focused {
-            r.rounded(row, size * 0.28, TEXT);
-        } else if *s == section {
-            r.rounded(row, size * 0.28, PANEL_HI);
-        }
+        let focused = i == nearest;
         let color = if focused { BG } else { TEXT };
         ctx.icons.draw(
             r,

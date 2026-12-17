@@ -28,8 +28,6 @@ use crate::ui::{
 enum Card {
     /// Search bar and shortcut buttons.
     Quick,
-    /// SABnzbd's download chart beside Pi-hole.
-    Downloads,
     Airing,
     Recent,
     Coming,
@@ -43,9 +41,10 @@ enum Card {
 
 impl Card {
     /// The default order; the user can move and hide cards (Setup cards always come last).
-    const DEFAULT: [Card; 21] = [
+    const DEFAULT: [Card; 22] = [
         Card::Quick,
-        Card::Downloads,
+        Card::Service(ServiceKind::Sabnzbd),
+        Card::Service(ServiceKind::Pihole),
         Card::Service(ServiceKind::Adguard),
         Card::Service(ServiceKind::Myspeed),
         Card::Service(ServiceKind::Dashdot),
@@ -70,7 +69,6 @@ impl Card {
     fn key(self) -> &'static str {
         match self {
             Card::Quick => "quick",
-            Card::Downloads => "downloads",
             Card::Airing => "airing",
             Card::Recent => "recent",
             Card::Coming => "coming",
@@ -78,6 +76,8 @@ impl Card {
             Card::Requests => "requests",
             Card::Online(row) => row.key(),
             Card::Service(kind) => match kind {
+                ServiceKind::Sabnzbd => "sabnzbd",
+                ServiceKind::Pihole => "pihole",
                 ServiceKind::Adguard => "adguard",
                 ServiceKind::Myspeed => "myspeed",
                 ServiceKind::Dashdot => "dashdot",
@@ -90,7 +90,6 @@ impl Card {
     fn label(self) -> &'static str {
         match self {
             Card::Quick => "Search and shortcuts",
-            Card::Downloads => "Downloads and Pi-hole",
             Card::Airing => "Airing next",
             Card::Recent => "Recently downloaded",
             Card::Coming => "Coming soon",
@@ -98,6 +97,8 @@ impl Card {
             Card::Requests => "Pending requests",
             Card::Online(row) => row.title(),
             Card::Service(kind) => match kind {
+                ServiceKind::Sabnzbd => "SABnzbd",
+                ServiceKind::Pihole => "Pi-hole",
                 ServiceKind::Adguard => "AdGuard Home",
                 ServiceKind::Myspeed => "MySpeed",
                 ServiceKind::Dashdot => "dashdot",
@@ -163,6 +164,9 @@ pub struct Dashboard {
     coming: Loader<Vec<radarr::Movie>>,
     online: Online,
     services: Services,
+    /// The animated focus border: where it is now (in scrolled content) and its corner radius.
+    ring: Option<(Rect, f32)>,
+    ring_time: f64,
 }
 
 fn recent(app: Arr, records: Vec<arr::HistoryRecord>) -> Vec<Recent> {
@@ -189,7 +193,6 @@ impl Dashboard {
             .into_iter()
             .filter(|card| match card {
                 Card::Quick => true,
-                Card::Downloads => has(ServiceKind::Sabnzbd) || has(ServiceKind::Pihole),
                 Card::Airing => has(ServiceKind::Sonarr),
                 Card::Recent => arr,
                 Card::Coming | Card::Missing => has(ServiceKind::Radarr),
@@ -214,7 +217,7 @@ impl Dashboard {
         let hidden = &ctx.settings.dashboard_hidden;
         let mut cards: Vec<Card> = Self::available(ctx)
             .into_iter()
-            .filter(|card| !hidden.iter().any(|h| h == card.key()))
+            .filter(|card| !is_hidden(hidden, *card))
             .collect();
         for kind in ServiceKind::ALL {
             if !has(kind) {
@@ -255,17 +258,8 @@ impl Dashboard {
             .collect()
     }
 
-    /// The halves of the downloads card: SABnzbd, Pi-hole, or just one of them.
-    fn halves(ctx: &Ctx) -> Vec<ServiceKind> {
-        [ServiceKind::Sabnzbd, ServiceKind::Pihole]
-            .into_iter()
-            .filter(|k| ctx.configured(*k))
-            .collect()
-    }
-
     fn row_len(&self, ctx: &Ctx, card: Card) -> usize {
         match card {
-            Card::Downloads => Self::halves(ctx).len(),
             Card::Airing => self.airing.data.as_ref().map_or(0, Vec::len),
             Card::Recent => self.recent_items().len(),
             Card::Requests => self.requests.data.as_ref().map_or(0, Vec::len),
@@ -298,7 +292,7 @@ impl Dashboard {
     fn arrange_menu(&self, ctx: &Ctx, card: Card) -> crate::ui::menu::Menu {
         use crate::ui::menu::{Item, Menu};
         let mut items = Vec::new();
-        if card == Card::Downloads && ctx.configured(ServiceKind::Sabnzbd) {
+        if card == Card::Service(ServiceKind::Sabnzbd) {
             let (paused, limit) = self
                 .queue
                 .data
@@ -310,7 +304,7 @@ impl Dashboard {
                 move |ctx| Action::Push(Box::new(options_menu(ctx, paused, limit))),
             ));
         }
-        if card == Card::Downloads && ctx.configured(ServiceKind::Pihole) {
+        if card == Card::Service(ServiceKind::Pihole) {
             items.push(Item::new(
                 "Pi-hole blocking",
                 "shield-checkmark-outline",
@@ -410,9 +404,56 @@ fn next_release(m: &radarr::Movie, from: &str) -> Option<String> {
         .cloned()
 }
 
+/// Whether the user hid this card. An older "downloads" entry hid SABnzbd and Pi-hole together.
+fn is_hidden(hidden: &[String], card: Card) -> bool {
+    let key = card.key();
+    hidden
+        .iter()
+        .any(|h| h == key || (h == "downloads" && matches!(key, "sabnzbd" | "pihole")))
+}
+
+/// Cards that sit side by side, half and half, when both are shown next to each other.
+fn partner(a: Card, b: Card) -> bool {
+    use ServiceKind::*;
+    matches!(
+        (a, b),
+        (Card::Service(Sabnzbd), Card::Service(Pihole))
+            | (Card::Service(Pihole), Card::Service(Sabnzbd))
+            | (Card::Service(Adguard), Card::Service(Myspeed))
+            | (Card::Service(Myspeed), Card::Service(Adguard))
+    )
+}
+
+/// The cards on each row of the dashboard, as indexes into `cards`.
+fn rows(cards: &[Card]) -> Vec<Vec<usize>> {
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    let mut i = 0;
+    while i < cards.len() {
+        if i + 1 < cards.len() && partner(cards[i], cards[i + 1]) {
+            rows.push(vec![i, i + 1]);
+            i += 2;
+        } else {
+            rows.push(vec![i]);
+            i += 1;
+        }
+    }
+    rows
+}
+
+/// The card beside `focus` in a half-and-half row, if there is one on that side.
+fn pair_move(cards: &[Card], focus: usize, right: bool) -> Option<usize> {
+    let other = if right {
+        focus + 1
+    } else {
+        focus.checked_sub(1)?
+    };
+    (other < cards.len() && partner(cards[focus], cards[other])).then_some(other)
+}
+
 fn card_height(card: Card) -> f32 {
     match card {
-        Card::Downloads => 380.,
+        Card::Service(ServiceKind::Sabnzbd | ServiceKind::Pihole) => 380.,
+        Card::Service(ServiceKind::Dashdot) => 350.,
         Card::Service(_) => 330.,
         Card::Quick => 236.,
         Card::Airing
@@ -788,12 +829,34 @@ impl Screen for Dashboard {
             // The search bar sits above the shortcut buttons.
             Key::Down if card == Card::Quick && *column == 0 => *column = 1,
             Key::Up if card == Card::Quick && *column > 0 => *column = 0,
-            Key::Up if self.focus > 0 => self.focus -= 1,
-            Key::Down if self.focus + 1 < cards.len() => self.focus += 1,
+            Key::Up | Key::Down => {
+                let layout = rows(&cards);
+                let at = layout
+                    .iter()
+                    .position(|r| r.contains(&self.focus))
+                    .unwrap_or(0);
+                let side = layout[at]
+                    .iter()
+                    .position(|c| *c == self.focus)
+                    .unwrap_or(0);
+                let to = if key == Key::Up {
+                    at.checked_sub(1)
+                } else {
+                    (at + 1 < layout.len()).then_some(at + 1)
+                };
+                if let Some(to) = to {
+                    self.focus = layout[to][side.min(layout[to].len() - 1)];
+                }
+            }
+            Key::Left | Key::Right
+                if pair_move(&cards, self.focus, key == Key::Right).is_some() =>
+            {
+                self.focus = pair_move(&cards, self.focus, key == Key::Right).unwrap_or(self.focus);
+            }
             Key::Left if len > 0 && *column > 0 => *column -= 1,
             Key::Right if len > 0 && *column + 1 < len => *column += 1,
             Key::Left | Key::Back => return Action::FocusRail,
-            Key::Play if card == Card::Downloads && ctx.configured(ServiceKind::Sabnzbd) => {
+            Key::Play if card == Card::Service(ServiceKind::Sabnzbd) => {
                 let paused = self.queue.data.as_ref().is_some_and(|q| q.paused);
                 let c = ctx.config(ServiceKind::Sabnzbd).clone();
                 let action = if paused {
@@ -809,10 +872,6 @@ impl Screen for Dashboard {
             Key::Ok => {
                 let index = *column;
                 return match card {
-                    Card::Downloads => match Self::halves(ctx).get(index) {
-                        Some(ServiceKind::Pihole) => Action::Go(Section::Pihole),
-                        _ => Action::Go(Section::Sabnzbd),
-                    },
                     Card::Airing => match self.airing.data.as_ref().and_then(|e| e.get(index)) {
                         Some(e) => Action::Push(Box::new(SeriesDetail::by_id(
                             e.series_id,
@@ -866,6 +925,8 @@ impl Screen for Dashboard {
                         None => Action::None,
                     },
                     Card::Service(kind) => Action::Go(match kind {
+                        ServiceKind::Sabnzbd => Section::Sabnzbd,
+                        ServiceKind::Pihole => Section::Pihole,
                         ServiceKind::Adguard => Section::Adguard,
                         ServiceKind::Myspeed => Section::Myspeed,
                         ServiceKind::Dashdot => Section::Dashdot,
@@ -883,19 +944,32 @@ impl Screen for Dashboard {
         let cards = self.cards(ctx);
         self.focus = self.focus.min(cards.len().saturating_sub(1));
         let gap = 36.;
-        let mut offsets = Vec::with_capacity(cards.len());
+        // Where each card goes: (offset from the top, x, width, height). Cards that are
+        // partners (SABnzbd and Pi-hole, AdGuard and MySpeed) share a row, half and half.
+        let mut slots = vec![(0f32, 0f32, 0f32, 0f32); cards.len()];
         let mut y = 0.;
-        for card in &cards {
-            offsets.push(y);
-            y += card_height(*card) + gap;
+        for row in rows(&cards) {
+            let h = row
+                .iter()
+                .map(|c| card_height(cards[*c]))
+                .fold(0., f32::max);
+            let w = if row.len() > 1 {
+                (CONTENT.w - gap) / 2.
+            } else {
+                CONTENT.w
+            };
+            for (k, c) in row.iter().enumerate() {
+                slots[*c] = (y, CONTENT.x + k as f32 * (w + gap), w, h);
+            }
+            y += h + gap;
         }
         let top = 150.;
         let view = 1080. - top;
-        if let Some(start) = offsets.get(self.focus) {
-            let h = card_height(cards[self.focus]);
+        if let Some((start, _, _, h)) = slots.get(self.focus) {
             self.scroll.follow(*start, start + h, view);
         }
         self.scroll.step();
+        let mut ring_target: Option<(Rect, f32)> = None;
 
         widgets::heading(r, CONTENT.x, TOP - self.scroll.offset, "Dashboard");
         let now = format::now();
@@ -919,13 +993,8 @@ impl Screen for Dashboard {
         r.push_clip(Rect::new(CONTENT.x - 20., 0., CONTENT.w + 40., 1080.));
         let recent_items = self.recent_items();
         for (i, card) in cards.iter().enumerate() {
-            let h = card_height(*card);
-            let rect = Rect::new(
-                CONTENT.x,
-                top + offsets[i] - self.scroll.offset,
-                CONTENT.w,
-                h,
-            );
+            let (offset, x, w, h) = slots[i];
+            let rect = Rect::new(x, top + offset - self.scroll.offset, w, h);
             if rect.bottom() < 0. || rect.y > 1080. {
                 continue;
             }
@@ -938,30 +1007,15 @@ impl Screen for Dashboard {
             );
             let column = self.columns[i.min(SLOTS - 1)];
             match card {
-                Card::Downloads => {
-                    let halves = Self::halves(ctx);
-                    // One service on its own gets the whole card.
-                    let half_w = if halves.len() > 1 {
-                        (rect.w - gap) / 2.
-                    } else {
-                        rect.w
-                    };
-                    for (n, kind) in halves.iter().enumerate() {
-                        let part = Rect::new(rect.x + n as f32 * (half_w + gap), rect.y, half_w, h);
-                        crate::ui::hit(part, crate::ui::zone::ROWS + i as u16, n);
-                        if *kind == ServiceKind::Sabnzbd {
-                            self.draw_sabnzbd(r, ctx, part);
-                        } else {
-                            self.draw_pihole(r, ctx, part);
-                        }
-                        if focused && column == n {
-                            widgets::focus_ring(r, part, RADIUS);
-                        }
-                    }
-                    continue;
-                }
                 Card::Service(kind) => {
-                    self.services.draw(r, ctx, *kind, rect, focused);
+                    match kind {
+                        ServiceKind::Sabnzbd => self.draw_sabnzbd(r, ctx, rect),
+                        ServiceKind::Pihole => self.draw_pihole(r, ctx, rect),
+                        _ => self.services.draw(r, ctx, *kind, rect, rect.w < CONTENT.w),
+                    }
+                    if focused {
+                        ring_target = Some((rect, RADIUS));
+                    }
                     continue;
                 }
                 Card::Quick => {
@@ -970,7 +1024,7 @@ impl Screen for Dashboard {
                     let on_bar = focused && column == 0;
                     r.rounded(bar, bar.h / 2., if on_bar { PANEL_HI } else { PANEL });
                     if on_bar {
-                        widgets::focus_ring(r, bar, bar.h / 2.);
+                        ring_target = Some((bar, bar.h / 2.));
                     }
                     crate::ui::hit(bar, crate::ui::zone::ROWS + i as u16, 0);
                     ctx.icons.draw(
@@ -1088,7 +1142,7 @@ impl Screen for Dashboard {
                             );
                         }
                         if focused {
-                            widgets::focus_ring(r, rect, RADIUS);
+                            ring_target = Some((rect, RADIUS));
                         }
                         continue;
                     }
@@ -1172,15 +1226,21 @@ impl Screen for Dashboard {
                                 )
                             }
                         };
-                        widgets::poster(
+                        let on = focused && n == column;
+                        if on {
+                            ring_target =
+                                Some((Rect::new(x, row.y, poster_w, poster_w * 1.5), 12.));
+                        }
+                        widgets::poster_with(
                             r,
                             ctx.icons,
                             Rect::new(x, row.y, poster_w, row.h),
                             texture,
                             &title,
                             &subtitle,
-                            focused && n == column,
+                            on,
                             None,
+                            false,
                         );
                         crate::ui::hit(
                             Rect::new(x, row.y, poster_w, poster_w * 1.5),
@@ -1211,8 +1271,35 @@ impl Screen for Dashboard {
                 }
             }
             if focused && !card.is_row() {
-                widgets::focus_ring(r, rect, RADIUS);
+                ring_target = Some((rect, RADIUS));
             }
+        }
+        // The focus border glides from one element to the next. It is tracked relative to the
+        // scrolled content, so it does not lag behind while the page scrolls.
+        let dt = (ctx.time - self.ring_time).clamp(0., 0.1);
+        self.ring_time = ctx.time;
+        self.ring = ring_target.map(|(t, radius)| {
+            let goal = Rect::new(t.x, t.y + self.scroll.offset, t.w, t.h);
+            match self.ring {
+                Some((now, was)) => {
+                    let k = 1. - (-dt * 22.).exp() as f32;
+                    let mix = |a: f32, b: f32| a + (b - a) * k;
+                    (
+                        Rect::new(
+                            mix(now.x, goal.x),
+                            mix(now.y, goal.y),
+                            mix(now.w, goal.w),
+                            mix(now.h, goal.h),
+                        ),
+                        mix(was, radius),
+                    )
+                }
+                None => (goal, radius),
+            }
+        });
+        if let Some((at, radius)) = self.ring {
+            let shown = Rect::new(at.x, at.y - self.scroll.offset, at.w, at.h);
+            widgets::focus_ring(r, shown, radius);
         }
         r.pop_clip();
     }
@@ -1221,6 +1308,38 @@ impl Screen for Dashboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partner_cards_share_a_row_only_when_next_to_each_other() {
+        use ServiceKind::*;
+        let cards = [
+            Card::Quick,
+            Card::Service(Sabnzbd),
+            Card::Service(Pihole),
+            Card::Service(Adguard),
+            Card::Service(Dashdot),
+            Card::Service(Myspeed),
+        ];
+        assert_eq!(
+            rows(&cards),
+            vec![vec![0], vec![1, 2], vec![3], vec![4], vec![5]]
+        );
+        assert_eq!(pair_move(&cards, 1, true), Some(2));
+        assert_eq!(pair_move(&cards, 2, false), Some(1));
+        assert_eq!(pair_move(&cards, 2, true), None);
+        assert_eq!(pair_move(&cards, 3, true), None);
+    }
+
+    #[test]
+    fn an_old_downloads_entry_hides_both_halves() {
+        let hidden = vec!["downloads".to_owned()];
+        assert!(is_hidden(&hidden, Card::Service(ServiceKind::Sabnzbd)));
+        assert!(is_hidden(&hidden, Card::Service(ServiceKind::Pihole)));
+        assert!(!is_hidden(&hidden, Card::Service(ServiceKind::Adguard)));
+        let only = vec!["pihole".to_owned()];
+        assert!(!is_hidden(&only, Card::Service(ServiceKind::Sabnzbd)));
+        assert!(is_hidden(&only, Card::Service(ServiceKind::Pihole)));
+    }
 
     #[test]
     fn next_release_skips_past_dates_but_keeps_today() {

@@ -49,7 +49,7 @@ impl Screen for Dashdot {
         if !ctx.configured(KIND) {
             return;
         }
-        if self.info.due(ctx.jobs, ctx.time, 600.) {
+        if self.info.due(ctx.jobs, ctx.time, 60.) {
             let c = ctx.config(KIND).clone();
             self.info
                 .request(ctx.jobs, ctx.time, move |t| dashdot::info(t, &c));
@@ -95,11 +95,17 @@ impl Screen for Dashdot {
             None => ("Live", ACCENT),
         };
         let left = stats::pill(r, label, color);
-        let about = [info.os.as_str(), info.cpu.as_str()]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let up =
+            (info.uptime > 0).then(|| format!("up {}", super::dash_cards::uptime(info.uptime)));
+        let about = [
+            info.os.as_str(),
+            info.cpu.as_str(),
+            up.as_deref().unwrap_or(""),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
         widgets::fitted(
             r,
             CONTENT.x + 300.,
@@ -147,6 +153,18 @@ impl Screen for Dashdot {
             Weight::Semibold,
             BLUE,
         );
+        if let Some(temp) = load.temp {
+            let x = rect.x + 30. + r.measure(&value, H2, Weight::Semibold) + 30.;
+            widgets::text(
+                r,
+                x,
+                body + 6.,
+                &format!("{temp:.0}°C"),
+                BODY,
+                Weight::Semibold,
+                ORANGE,
+            );
+        }
         let cores = if info.threads > 0 {
             format!("{} cores · {} threads", info.cores, info.threads)
         } else {
@@ -212,21 +230,30 @@ impl Screen for Dashdot {
         if info.storage_total > 0. {
             let of = format!("of {}", format::bytes(info.storage_total));
             widgets::text_right(r, rect.right() - 30., body + 2., &of, SMALL, weight, MUTED);
-            let fraction = load.storage.unwrap_or(0.) / info.storage_total;
-            widgets::progress(
+        }
+        // Every drive on its own line.
+        let drive_area = Rect::new(
+            rect.x + 30.,
+            body + 70.,
+            rect.w - 60.,
+            rect.bottom() - body - 90.,
+        );
+        let rows = ((drive_area.h / 44.) as usize).max(1);
+        for (n, d) in info.drives.iter().take(rows).enumerate() {
+            let used = load.drives.get(n).copied();
+            let fraction = used.map_or(0., |u| (u / d.size.max(1.)).clamp(0., 1.));
+            let value = used.map_or("–".into(), |u| {
+                format!("{:.0}%  ·  {}", fraction * 100., format::bytes(u))
+            });
+            stats::gauge_row(
                 r,
-                Rect::new(rect.x + 30., body + 90., rect.w - 60., 22.),
+                drive_area.x,
+                drive_area.y + n as f32 * 44.,
+                drive_area.w,
+                &d.name,
                 fraction,
+                &value,
                 ORANGE,
-            );
-            widgets::text(
-                r,
-                rect.x + 30.,
-                body + 130.,
-                &format!("{:.0}% used", fraction * 100.),
-                SMALL,
-                weight,
-                MUTED,
             );
         }
 
@@ -260,7 +287,34 @@ impl Screen for Dashdot {
             Weight::Semibold,
             ACCENT,
         );
-        let area = chart(rect, body);
+        let area = Rect::new(
+            rect.x + 30.,
+            body + 56.,
+            rect.w - 60.,
+            (rect.bottom() - body - 56. - 150.).max(40.),
+        );
+        // Speeds against what the link can carry, under the history.
+        let scale = if info.net_capacity > 0. {
+            info.net_capacity
+        } else {
+            load.down.unwrap_or(0.).max(load.up.unwrap_or(0.)).max(1e6)
+        };
+        for (n, (label, value, color)) in
+            [("Download", load.down, BLUE), ("Upload", load.up, ACCENT)]
+                .into_iter()
+                .enumerate()
+        {
+            stats::gauge_row(
+                r,
+                area.x,
+                rect.bottom() - 110. + n as f32 * 44.,
+                area.w,
+                label,
+                value.unwrap_or(0.) / scale,
+                &value.map_or("–".into(), format::speed),
+                color,
+            );
+        }
         let peak = self.down.iter().chain(&self.up).copied().fold(1., f64::max);
         stats::area_chart(r, area, &self.down, Some(peak), BLUE as Color);
         stats::area_chart(r, area, &self.up, Some(peak), ACCENT);

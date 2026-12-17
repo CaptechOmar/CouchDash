@@ -460,15 +460,20 @@ function dashdot(url) {
   const wave = (a, b) => a + b * Math.sin(Date.now() / 4000);
   if (p === '/info') {
     return {
-      os: { distro: 'Ubuntu', release: '24.04' },
+      os: { distro: 'Ubuntu', release: '24.04', uptime: 7 * 86400 + 8 * 3600 + 1500 },
       cpu: { brand: 'Intel', model: 'Core i5-10500', cores: 6, threads: 12 },
       ram: { size: 16e9 },
-      storage: [{ size: 4e12 }, { size: 8e12 }],
+      storage: [
+        { size: 4e12, disks: [{ device: 'sda', brand: 'WDC WD40EFRX', type: 'HD' }] },
+        { size: 8e12, disks: [{ device: 'sdb', brand: 'Seagate IronWolf', type: 'HD' }] },
+        { size: 5e11, disks: [{ device: 'nvme0n1', brand: 'Samsung 970 EVO', type: 'NVMe' }] },
+      ],
+      network: { interfaceSpeed: 1000 },
     };
   }
-  if (p === '/load/cpu') return [0, 1, 2, 3, 4, 5].map((core) => ({ core, load: Math.max(2, wave(24, 18) + core * 3) }));
+  if (p === '/load/cpu') return [0, 1, 2, 3, 4, 5].map((core) => ({ core, load: Math.max(2, wave(24, 18) + core * 3), temp: 44 + core }));
   if (p === '/load/ram') return wave(6.2e9, 0.4e9);
-  if (p === '/load/storage') return [2.6e12, 5.1e12];
+  if (p === '/load/storage') return [2.6e12, 5.1e12, 3.3e11];
   if (p === '/load/network') return { up: Math.max(0, wave(1.2e6, 1e6)), down: Math.max(0, wave(14e6, 11e6)) };
   return undefined;
 }

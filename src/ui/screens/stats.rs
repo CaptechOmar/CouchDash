@@ -217,6 +217,35 @@ pub fn area_chart(r: &mut Renderer, area: Rect, values: &[f64], max: Option<f64>
     }
 }
 
+/// One labelled gauge: the name on the left, a bar, and the reading on the right.
+#[allow(clippy::too_many_arguments)]
+pub fn gauge_row(
+    r: &mut Renderer,
+    x: f32,
+    y: f32,
+    w: f32,
+    label: &str,
+    fraction: f64,
+    value: &str,
+    color: Color,
+) {
+    let label_w = (w * 0.3).min(260.);
+    let value_w = 150.;
+    widgets::fitted(r, x, y, label, SMALL, Weight::Regular, MUTED, label_w);
+    let bar = Rect::new(
+        x + label_w + 16.,
+        y + 8.,
+        (w - label_w - value_w - 32.).max(20.),
+        14.,
+    );
+    r.rounded(bar, bar.h / 2., TRACK);
+    let fill = (bar.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { bar.h } else { 0. });
+    if fill > 0. {
+        r.rounded(Rect::new(bar.x, bar.y, fill, bar.h), bar.h / 2., color);
+    }
+    widgets::text_right(r, x + w, y, value, SMALL, Weight::Semibold, TEXT);
+}
+
 #[cfg(test)]
 mod tests {
     use super::grow;

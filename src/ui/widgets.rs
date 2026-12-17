@@ -223,6 +223,25 @@ pub fn poster(
     focused: bool,
     badge: Option<(&str, Color)>,
 ) {
+    poster_with(
+        r, icons, rect, texture, title, subtitle, focused, badge, true,
+    );
+}
+
+/// Like `poster`, but the caller can draw the focus border itself (`ring` false), for example to
+/// animate it from one poster to the next.
+#[allow(clippy::too_many_arguments)]
+pub fn poster_with(
+    r: &mut Renderer,
+    icons: &Icons,
+    rect: Rect,
+    texture: Option<Texture>,
+    title: &str,
+    subtitle: &str,
+    focused: bool,
+    badge: Option<(&str, Color)>,
+    ring: bool,
+) {
     let art = Rect::new(rect.x, rect.y, rect.w, rect.w * 1.5);
     match texture {
         Some(t) => r.image(t, art, 12., TEXT),
@@ -254,7 +273,7 @@ pub fn poster(
         r.rounded(b, 15., color.alpha(0.92));
         text(r, b.x + 10., b.y + 4., label, 18., Weight::Semibold, BG);
     }
-    if focused {
+    if focused && ring {
         focus_ring(r, art, 12.);
     }
     let color = if focused { TEXT } else { MUTED };

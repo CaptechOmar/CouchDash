@@ -22,6 +22,11 @@ pub struct Services {
     qbittorrent: Loader<qbittorrent::Overview>,
 }
 
+/// In a half-width card the last number is left out so the rest have room.
+fn cut<T>(items: &[T], half: bool) -> &[T] {
+    &items[..items.len() - usize::from(half && items.len() > 3)]
+}
+
 fn percent(used: f64, total: f64) -> Option<f64> {
     (total > 0.).then(|| (used / total * 100.).clamp(0., 100.))
 }
@@ -32,6 +37,21 @@ fn pct(value: Option<f64>) -> String {
 
 fn rate(value: Option<f64>) -> String {
     value.map_or("-".into(), format::speed)
+}
+
+/// "3d 4h", "5h 12m" or "9m".
+pub fn uptime(seconds: i64) -> String {
+    let (d, h, m) = (
+        seconds / 86_400,
+        seconds % 86_400 / 3_600,
+        seconds % 3_600 / 60,
+    );
+    match (d, h) {
+        (0, 0) if seconds <= 0 => "-".into(),
+        (0, 0) => format!("{m}m"),
+        (0, _) => format!("{h}h {m}m"),
+        _ => format!("{d}d {h}h"),
+    }
 }
 
 fn mbps(v: f64) -> String {
@@ -98,14 +118,7 @@ impl Services {
         }
     }
 
-    pub fn draw(
-        &self,
-        r: &mut Renderer,
-        ctx: &mut Ctx,
-        kind: ServiceKind,
-        rect: Rect,
-        focused: bool,
-    ) {
+    pub fn draw(&self, r: &mut Renderer, ctx: &mut Ctx, kind: ServiceKind, rect: Rect, half: bool) {
         let (icon, from, loading, error, ready) = match kind {
             ServiceKind::Adguard => (
                 "shield-checkmark-outline",
@@ -139,12 +152,9 @@ impl Services {
         let title = self.title(kind);
         let body = widgets::card(r, ctx.icons, rect, icon, from, &title);
         if ready {
-            self.body(r, kind, rect, body);
+            self.body(r, kind, rect, body, half);
         } else {
             widgets::status(r, ctx.icons, rect.x + 30., body, loading, error, false);
-        }
-        if focused {
-            widgets::focus_ring(r, rect, RADIUS);
         }
     }
 
@@ -177,7 +187,7 @@ impl Services {
         }
     }
 
-    fn body(&self, r: &mut Renderer, kind: ServiceKind, rect: Rect, body: f32) {
+    fn body(&self, r: &mut Renderer, kind: ServiceKind, rect: Rect, body: f32, half: bool) {
         let below = Rect::new(
             rect.x + 30.,
             body + 96.,
@@ -192,12 +202,15 @@ impl Services {
                     r,
                     rect,
                     body,
-                    &[
-                        (s.queries.to_string(), "Queries", TEXT),
-                        (s.blocked.to_string(), "Blocked", RED),
-                        (format!("{:.1}%", s.percent), "Blocked share", TEXT),
-                        (format!("{:.0} ms", s.avg_ms), "Average answer", TEXT),
-                    ],
+                    cut(
+                        &[
+                            (s.queries.to_string(), "Queries", TEXT),
+                            (s.blocked.to_string(), "Blocked", RED),
+                            (format!("{:.1}%", s.percent), "Blocked share", TEXT),
+                            (format!("{:.0} ms", s.avg_ms), "Average answer", TEXT),
+                        ],
+                        half,
+                    ),
                 );
                 let queries: Vec<f64> = o.history.iter().map(|h| h.0 as f64).collect();
                 let blocked: Vec<f64> = o.history.iter().map(|h| h.1 as f64).collect();
@@ -212,24 +225,27 @@ impl Services {
                     r,
                     rect,
                     body,
-                    &[
-                        (
-                            latest.map_or("-".into(), |t| mbps(t.download)),
-                            "Download",
-                            BLUE,
-                        ),
-                        (
-                            latest.map_or("-".into(), |t| mbps(t.upload)),
-                            "Upload",
-                            ACCENT,
-                        ),
-                        (
-                            latest.map_or("-".into(), |t| format!("{:.0} ms", t.ping)),
-                            "Ping",
-                            TEXT,
-                        ),
-                        (mbps(o.averages().download), "Average download", TEXT),
-                    ],
+                    cut(
+                        &[
+                            (
+                                latest.map_or("-".into(), |t| mbps(t.download)),
+                                "Download",
+                                BLUE,
+                            ),
+                            (
+                                latest.map_or("-".into(), |t| mbps(t.upload)),
+                                "Upload",
+                                ACCENT,
+                            ),
+                            (
+                                latest.map_or("-".into(), |t| format!("{:.0} ms", t.ping)),
+                                "Ping",
+                                TEXT,
+                            ),
+                            (mbps(o.averages().download), "Average download", TEXT),
+                        ],
+                        half,
+                    ),
                 );
                 let history: Vec<f64> = o
                     .tests
@@ -248,36 +264,70 @@ impl Services {
                     return;
                 };
                 let ram = load.ram.and_then(|u| percent(u, info.ram_total));
-                let disk = load.storage.and_then(|u| percent(u, info.storage_total));
-                let col = numbers(
+                numbers(
                     r,
                     rect,
                     body,
                     &[
                         (pct(load.cpu), "CPU", ACCENT),
                         (pct(ram), "RAM", BLUE),
-                        (pct(disk), "Storage", ORANGE),
-                        (rate(load.down), "Down", TEXT),
-                        (rate(load.up), "Up", TEXT),
+                        (
+                            load.temp.map_or("-".into(), |t| format!("{t:.0}°C")),
+                            "Temperature",
+                            ORANGE,
+                        ),
+                        (uptime(info.uptime), "Uptime", TEXT),
                     ],
                 );
-                for (n, (value, color)) in [(load.cpu, ACCENT), (ram, BLUE), (disk, ORANGE)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let bar = Rect::new(below.x + n as f32 * col, below.y + 6., col - 30., 16.);
-                    meter(r, bar, value.unwrap_or(0.) / 100., color);
-                }
-                if !info.cpu.is_empty() {
-                    widgets::fitted(
+                let gap = 40.;
+                let half = (below.w - gap) / 2.;
+                // Each drive on its own line.
+                for (n, d) in info.drives.iter().take(4).enumerate() {
+                    let used = load.drives.get(n).copied();
+                    let fraction = used.and_then(|u| percent(u, d.size)).unwrap_or(0.);
+                    stats::gauge_row(
                         r,
                         below.x,
-                        below.y + 44.,
-                        &format!("{} · {} threads", info.cpu, info.threads),
+                        below.y + n as f32 * 36.,
+                        half,
+                        &d.name,
+                        fraction / 100.,
+                        &used.map_or("-".into(), |_| format!("{fraction:.0}%")),
+                        ORANGE,
+                    );
+                }
+                if info.drives.is_empty() {
+                    widgets::text(
+                        r,
+                        below.x,
+                        below.y,
+                        "No drive information",
                         SMALL,
                         Weight::Regular,
                         MUTED,
-                        below.w,
+                    );
+                }
+                // Network speeds against what the link can carry.
+                let scale = if info.net_capacity > 0. {
+                    info.net_capacity
+                } else {
+                    load.down.unwrap_or(0.).max(load.up.unwrap_or(0.)).max(1e6)
+                };
+                let x = below.x + half + gap;
+                for (n, (label, value, color)) in
+                    [("Download", load.down, BLUE), ("Upload", load.up, ACCENT)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    stats::gauge_row(
+                        r,
+                        x,
+                        below.y + n as f32 * 36.,
+                        half,
+                        label,
+                        value.unwrap_or(0.) / scale,
+                        &rate(value),
+                        color,
                     );
                 }
             }

@@ -20,6 +20,19 @@ pub struct Info {
     /// Bytes.
     pub ram_total: f64,
     pub storage_total: f64,
+    /// Seconds the server has been up.
+    pub uptime: i64,
+    /// One entry per drive (or RAID array), in the order `/load/storage` reports them.
+    pub drives: Vec<Drive>,
+    /// What the network link can carry, in bytes per second. 0 when unknown.
+    pub net_capacity: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drive {
+    pub name: String,
+    /// Bytes.
+    pub size: f64,
 }
 
 /// The current load. Missing readings are `None` (the widget may be switched off in dashdot).
@@ -34,6 +47,10 @@ pub struct Load {
     /// Bytes per second.
     pub up: Option<f64>,
     pub down: Option<f64>,
+    /// Degrees Celsius, averaged over the cores. `None` when dashdot has temperatures switched off.
+    pub temp: Option<f64>,
+    /// Bytes in use on each drive, in the same order as `Info::drives`.
+    pub drives: Vec<f64>,
 }
 
 fn get(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Value> {
@@ -85,6 +102,50 @@ fn number(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(Value::as_f64)
 }
 
+/// "Samsung SSD 860", or the RAID name, or the device, or "Drive 2".
+fn drive(n: usize, d: &Value) -> Drive {
+    let disk = d
+        .get("disks")
+        .and_then(Value::as_array)
+        .and_then(|disks| disks.first())
+        .unwrap_or(&Value::Null);
+    let name = [
+        s(d, "raidName"),
+        s(d, "raidLabel"),
+        s(disk, "brand"),
+        s(disk, "device"),
+    ]
+    .into_iter()
+    .find(|p| !p.is_empty())
+    .unwrap_or_else(|| format!("Drive {}", n + 1));
+    let size = number(d, "size").unwrap_or_else(|| {
+        d.get("disks")
+            .and_then(Value::as_array)
+            .map(|parts| parts.iter().filter_map(|p| number(p, "size")).sum())
+            .unwrap_or(0.)
+    });
+    Drive { name, size }
+}
+
+/// The mean of the CPU temperatures that are above zero (dashdot reports 0 when it has none).
+fn temperature(v: &Value) -> Option<f64> {
+    let temps: Vec<f64> = v
+        .as_array()?
+        .iter()
+        .filter_map(|core| number(core, "temp"))
+        .filter(|t| *t > 0.)
+        .collect();
+    (!temps.is_empty()).then(|| temps.iter().sum::<f64>() / temps.len() as f64)
+}
+
+/// Used bytes of each drive.
+fn each(v: &Value) -> Vec<f64> {
+    match v {
+        Value::Array(items) => items.iter().filter_map(total).collect(),
+        other => total(other).into_iter().collect(),
+    }
+}
+
 pub fn info(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Info> {
     let v = get(t, c, "/info")?;
     if !v.is_object() || (v.get("os").is_none() && v.get("cpu").is_none() && v.get("ram").is_none())
@@ -112,6 +173,18 @@ pub fn info(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Info> {
                 .sum()
         })
         .unwrap_or(0.);
+    let drives = v
+        .get("storage")
+        .and_then(Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .enumerate()
+                .map(|(n, d)| drive(n, d))
+                .collect()
+        })
+        .unwrap_or_default();
+    let network = v.get("network").unwrap_or(&Value::Null);
     let brand = s(cpu, "brand");
     let model = s(cpu, "model");
     Ok(Info {
@@ -132,6 +205,10 @@ pub fn info(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Info> {
             .and_then(|r| number(r, "size"))
             .unwrap_or_default(),
         storage_total: storage,
+        uptime: os.get("uptime").and_then(Value::as_f64).unwrap_or(0.) as i64,
+        drives,
+        // The interface speed is in megabits per second.
+        net_capacity: number(network, "interfaceSpeed").unwrap_or(0.).max(0.) * 125_000.,
     })
 }
 
@@ -155,10 +232,13 @@ pub fn load(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Load> {
         Value::Array(items) => items.last().unwrap_or(&Value::Null),
         other => other,
     });
+    let cpu = cpu.ok();
     Ok(Load {
-        cpu: cpu.ok().as_ref().and_then(mean),
+        temp: cpu.as_ref().and_then(temperature),
+        drives: storage.as_ref().ok().map(each).unwrap_or_default(),
+        cpu: cpu.as_ref().and_then(mean),
         ram: ram.ok().as_ref().and_then(latest),
-        storage: storage.ok().as_ref().and_then(total),
+        storage: storage.as_ref().ok().and_then(total),
         up: net.and_then(|n| number(n, "up")),
         down: net.and_then(|n| number(n, "down")),
     })
@@ -176,17 +256,25 @@ mod tests {
             Method::Get,
             "/info",
             200,
-            r#"{"os":{"distro":"Ubuntu","release":"24.04"},
+            r#"{"os":{"distro":"Ubuntu","release":"24.04","uptime":90061.5},
+                "network":{"interfaceSpeed":1000},
                 "cpu":{"brand":"Intel","model":"i5-10500","cores":6,"threads":12},
                 "ram":{"size":16000000000},
-                "storage":[{"size":1000},{"disks":[{"size":500},{"size":250}]}]}"#,
+                "storage":[{"size":1000,"disks":[{"device":"sda","brand":"Samsung SSD"}]},
+                           {"raidName":"pool","disks":[{"size":500},{"size":250}]},
+                           {"size":10}]}"#,
         );
         let i = info(&fake, &config()).unwrap();
         assert_eq!(i.os, "Ubuntu 24.04");
         assert_eq!(i.cpu, "Intel i5-10500");
         assert_eq!((i.cores, i.threads), (6, 12));
         assert_eq!(i.ram_total, 16e9);
-        assert_eq!(i.storage_total, 1750.);
+        assert_eq!(i.storage_total, 1760.);
+        assert_eq!(i.uptime, 90061);
+        assert_eq!(i.net_capacity, 125e6);
+        let names: Vec<&str> = i.drives.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["Samsung SSD", "pool", "Drive 3"]);
+        assert_eq!(i.drives[1].size, 750.);
     }
 
     #[test]
@@ -196,7 +284,7 @@ mod tests {
                 Method::Get,
                 "/load/cpu",
                 200,
-                r#"[{"core":0,"load":10},{"core":1,"load":30}]"#,
+                r#"[{"core":0,"load":10,"temp":40},{"core":1,"load":30,"temp":50}]"#,
             )
             .on(Method::Get, "/load/ram", 200, "[100, 200, 300]")
             .on(Method::Get, "/load/storage", 200, "[1000, 500]")
@@ -205,6 +293,8 @@ mod tests {
         assert_eq!(l.cpu, Some(20.));
         assert_eq!(l.ram, Some(300.));
         assert_eq!(l.storage, Some(1500.));
+        assert_eq!(l.temp, Some(45.));
+        assert_eq!(l.drives, [1000., 500.]);
         assert_eq!((l.up, l.down), (Some(10.), Some(20.)));
 
         let other = Fake::new()
@@ -220,6 +310,8 @@ mod tests {
         assert_eq!(l.cpu, Some(42.5));
         assert_eq!(l.ram, Some(123.));
         assert_eq!(l.storage, None, "a missing widget is not an error");
+        assert_eq!(l.temp, None);
+        assert!(l.drives.is_empty());
         assert_eq!((l.up, l.down), (Some(3.), Some(4.)));
     }
 
