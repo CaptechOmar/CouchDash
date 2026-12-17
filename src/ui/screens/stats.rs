@@ -230,7 +230,24 @@ pub fn gauge_row(
     color: Color,
 ) {
     let label_w = (w * 0.3).min(260.);
-    let value_w = 150.;
+    gauge_row_sized(r, x, y, w, (label_w, 150.), label, fraction, value, color);
+}
+
+/// Like `gauge_row`, with the widths of the name and the reading (`widths`) set by the caller so
+/// the bar can sit right up against the reading.
+#[allow(clippy::too_many_arguments)]
+pub fn gauge_row_sized(
+    r: &mut Renderer,
+    x: f32,
+    y: f32,
+    w: f32,
+    widths: (f32, f32),
+    label: &str,
+    fraction: f64,
+    value: &str,
+    color: Color,
+) {
+    let (label_w, value_w) = widths;
     widgets::fitted(r, x, y, label, SMALL, Weight::Regular, MUTED, label_w);
     let bar = Rect::new(
         x + label_w + 16.,

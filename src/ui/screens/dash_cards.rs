@@ -21,76 +21,107 @@ pub struct Services {
     myspeed: Loader<myspeed::Overview>,
     dashdot: Loader<(dashdot::Info, dashdot::Load)>,
     qbittorrent: Loader<qbittorrent::Overview>,
-    /// The busiest network reading (down or up, bytes per second) at each recent refresh.
-    net_samples: VecDeque<(f64, f64)>,
+    /// Recent readings, oldest first, for the usage histories.
+    samples: VecDeque<Sample>,
 }
 
-/// How long the network bars remember the busiest moment.
-const NET_WINDOW: f64 = 300.;
 /// The bars never treat less than this (bytes per second) as full, so idle noise stays small.
 const NET_FLOOR: f64 = 50_000.;
 
-struct Bar {
-    fraction: f64,
-    color: Color,
-    value: String,
-    caption: &'static str,
+/// How many readings the usage histories keep.
+const HISTORY: usize = 60;
+/// Width of one bar in a history chart, in logical pixels.
+const SLOT: f32 = 6.;
+
+#[derive(Clone, Copy)]
+struct Sample {
+    cpu: f64,
+    ram: f64,
+    down: f64,
+    up: f64,
 }
 
-/// A rounded box with a title and one or more upright bars that fill from the bottom.
-fn bar_box(r: &mut Renderer, rect: Rect, title: &str, bars: &[Bar]) {
+const CPU: Color = Color::rgb(0x52d7ff);
+const MEMORY: Color = Color::rgb(0xff5260);
+const YELLOW: Color = Color::rgb(0xffd745);
+const GREEN: Color = Color::rgb(0x49e37a);
+
+/// A rounded box with a title, the current readings, and a history of thin bars, newest on the
+/// right. `series` are fractions of the full height; several series sit side by side.
+fn history_box(
+    r: &mut Renderer,
+    rect: Rect,
+    title: &str,
+    readouts: &[(String, Color)],
+    series: &[(Color, Vec<f64>)],
+) {
     r.rounded(rect, 20., PANEL_HI.alpha(0.6));
     widgets::text(
         r,
-        rect.x + 18.,
-        rect.y + 14.,
+        rect.x + 16.,
+        rect.y + 12.,
         title,
         SMALL,
         Weight::Regular,
         MUTED,
     );
-    let footer = if bars.iter().any(|b| !b.caption.is_empty()) {
-        84.
-    } else {
-        56.
-    };
-    let top = rect.y + 54.;
-    let track_h = (rect.bottom() - footer - top).max(20.);
-    let column = rect.w / bars.len().max(1) as f32;
-    for (n, bar) in bars.iter().enumerate() {
-        let cx = rect.x + column * (n as f32 + 0.5);
-        let track = Rect::new(cx - 22., top, 44., track_h);
-        r.rounded(track, 22., TRACK);
-        let fill = (track_h * bar.fraction.clamp(0., 1.) as f32).max(if bar.fraction > 0. {
-            44.
-        } else {
-            0.
-        });
-        if fill > 0. {
-            r.rounded(
-                Rect::new(track.x, track.bottom() - fill, track.w, fill),
-                22.,
-                bar.color,
+    match readouts {
+        [(value, color)] => {
+            widgets::fitted(
+                r,
+                rect.x + 16.,
+                rect.y + 42.,
+                value,
+                BODY,
+                Weight::Semibold,
+                *color,
+                rect.w - 32.,
             );
         }
-        let mut line = |y: f32, text: &str, size: f32, weight: Weight, color: Color| {
-            let w = r.measure(text, size, weight).min(column - 8.);
-            widgets::fitted(r, cx - w / 2., y, text, size, weight, color, column - 8.);
-        };
-        line(
-            track.bottom() + 12.,
-            &bar.value,
-            if bar.caption.is_empty() { BODY } else { SMALL },
-            Weight::Semibold,
-            TEXT,
-        );
-        if !bar.caption.is_empty() {
-            line(
-                track.bottom() + 46.,
-                bar.caption,
+        [(first, a), (second, b)] => {
+            widgets::fitted(
+                r,
+                rect.x + 16.,
+                rect.y + 46.,
+                first,
                 SMALL,
-                Weight::Regular,
-                MUTED,
+                Weight::Semibold,
+                *a,
+                rect.w / 2. - 20.,
+            );
+            let w = r
+                .measure(second, SMALL, Weight::Semibold)
+                .min(rect.w / 2. - 20.);
+            widgets::fitted(
+                r,
+                rect.right() - 16. - w,
+                rect.y + 46.,
+                second,
+                SMALL,
+                Weight::Semibold,
+                *b,
+                w + 1.,
+            );
+        }
+        _ => {}
+    }
+    let area = Rect::new(rect.x + 16., rect.y + 88., rect.w - 32., rect.h - 88. - 16.);
+    r.fill(Rect::new(area.x, area.bottom(), area.w, 1.), TRACK);
+    let slot = SLOT * series.len().max(1) as f32;
+    let fit = (area.w / slot) as usize;
+    for (n, (color, values)) in series.iter().enumerate() {
+        let shown = &values[values.len().saturating_sub(fit)..];
+        let start = area.right() - slot * shown.len() as f32;
+        for (i, v) in shown.iter().enumerate() {
+            let h = (area.h * v.clamp(0., 1.) as f32).max(2.);
+            r.fill(
+                Rect::new(
+                    start + i as f32 * slot + n as f32 * SLOT,
+                    area.bottom() - h,
+                    SLOT - 1.,
+                    h,
+                ),
+                *color,
             );
         }
     }
@@ -161,16 +192,20 @@ impl Services {
         self.adguard.poll(ctx.jobs);
         self.myspeed.poll(ctx.jobs);
         if self.dashdot.poll(ctx.jobs)
-            && let Some((_, load)) = &self.dashdot.data
+            && let Some((info, load)) = &self.dashdot.data
         {
-            let busiest = load.down.unwrap_or(0.).max(load.up.unwrap_or(0.));
-            self.net_samples.push_back((ctx.time, busiest));
-            while self
-                .net_samples
-                .front()
-                .is_some_and(|(t, _)| ctx.time - t > NET_WINDOW)
-            {
-                self.net_samples.pop_front();
+            self.samples.push_back(Sample {
+                cpu: load.cpu.unwrap_or(0.) / 100.,
+                ram: load
+                    .ram
+                    .and_then(|u| percent(u, info.ram_total))
+                    .unwrap_or(0.)
+                    / 100.,
+                down: load.down.unwrap_or(0.),
+                up: load.up.unwrap_or(0.),
+            });
+            while self.samples.len() > HISTORY {
+                self.samples.pop_front();
             }
         }
         self.qbittorrent.poll(ctx.jobs);
@@ -357,57 +392,55 @@ impl Services {
                     rect.bottom() - body - 20.,
                 );
                 let gap = 16.;
-                // CPU, memory and network: a bar inside a rounded box each.
-                let (small, wide) = (150., 300.);
-                let mut x = area.x;
-                for (label, value, color) in [("CPU", load.cpu, ACCENT), ("Memory", ram, BLUE)] {
-                    let b = Rect::new(x, area.y, small, area.h);
-                    bar_box(
-                        r,
-                        b,
-                        label,
-                        &[Bar {
-                            fraction: value.unwrap_or(0.) / 100.,
-                            color,
-                            value: pct(value),
-                            caption: "",
-                        }],
-                    );
-                    x += small + gap;
-                }
-                // The network bars are measured against the busiest moment of the last few
-                // minutes, so they adapt as traffic changes.
+                let (storage_w, side_w) = (500., 230.);
+                // What is left goes to the three history boxes: CPU, memory, and network (wider,
+                // as it holds two series).
+                let boxes = (area.w - storage_w - side_w - gap * 5.).max(300.);
+                let unit = boxes / 3.6;
+                let history = |f: fn(&Sample) -> f64, scale: f64| -> Vec<f64> {
+                    self.samples.iter().map(|s| f(s) / scale).collect()
+                };
+                let cpu = Rect::new(area.x, area.y, unit, area.h);
+                history_box(
+                    r,
+                    cpu,
+                    "CPU",
+                    &[(pct(load.cpu), CPU)],
+                    &[(CPU, history(|s| s.cpu, 1.))],
+                );
+                let memory = Rect::new(cpu.right() + gap, area.y, unit, area.h);
+                history_box(
+                    r,
+                    memory,
+                    "Memory",
+                    &[(pct(ram), MEMORY)],
+                    &[(MEMORY, history(|s| s.ram, 1.))],
+                );
+                // The network bars are measured against the busiest reading remembered, so they
+                // adapt as traffic changes.
                 let peak = self
-                    .net_samples
+                    .samples
                     .iter()
-                    .map(|(_, v)| *v)
+                    .flat_map(|s| [s.down, s.up])
                     .chain(load.down)
                     .chain(load.up)
                     .fold(NET_FLOOR, f64::max);
-                let b = Rect::new(x, area.y, wide, area.h);
-                bar_box(
+                let network = Rect::new(memory.right() + gap, area.y, unit * 1.6, area.h);
+                history_box(
                     r,
-                    b,
+                    network,
                     "Network",
                     &[
-                        Bar {
-                            fraction: load.down.unwrap_or(0.) / peak,
-                            color: BLUE,
-                            value: rate(load.down),
-                            caption: "Down",
-                        },
-                        Bar {
-                            fraction: load.up.unwrap_or(0.) / peak,
-                            color: ACCENT,
-                            value: rate(load.up),
-                            caption: "Up",
-                        },
+                        (format!("↓ {}", rate(load.down)), GREEN),
+                        (format!("↑ {}", rate(load.up)), YELLOW),
+                    ],
+                    &[
+                        (GREEN, history(|s| s.down, peak)),
+                        (YELLOW, history(|s| s.up, peak)),
                     ],
                 );
-                x += wide + gap * 2.;
                 // Temperature and uptime, one above the other.
-                let side = 230.;
-                let side_x = area.right() - side;
+                let side_x = area.right() - side_w;
                 let half_h = (area.h - gap) / 2.;
                 for (n, (label, value, color)) in [
                     (
@@ -420,7 +453,7 @@ impl Services {
                 .into_iter()
                 .enumerate()
                 {
-                    let b = Rect::new(side_x, area.y + n as f32 * (half_h + gap), side, half_h);
+                    let b = Rect::new(side_x, area.y + n as f32 * (half_h + gap), side_w, half_h);
                     r.rounded(b, 20., PANEL_HI.alpha(0.6));
                     widgets::text(
                         r,
@@ -434,16 +467,16 @@ impl Services {
                     widgets::fitted(
                         r,
                         b.x + 20.,
-                        b.y + 14. + 34.,
+                        b.y + 48.,
                         &value,
                         H2,
                         Weight::Semibold,
                         color,
-                        side - 40.,
+                        side_w - 40.,
                     );
                 }
-                // Storage, each drive on its own line, in the space between.
-                let storage = Rect::new(x, area.y, (side_x - gap * 2. - x).max(120.), area.h);
+                // Storage, each drive on its own line, snug between the boxes and the side cards.
+                let storage = Rect::new(network.right() + gap * 2., area.y, storage_w, area.h);
                 widgets::text(
                     r,
                     storage.x,
@@ -456,11 +489,12 @@ impl Services {
                 for (n, d) in info.drives.iter().take(4).enumerate() {
                     let used = load.drives.get(n).copied();
                     let fraction = used.and_then(|u| percent(u, d.size)).unwrap_or(0.);
-                    stats::gauge_row(
+                    stats::gauge_row_sized(
                         r,
                         storage.x,
                         storage.y + 52. + n as f32 * 42.,
                         storage.w,
+                        (210., 56.),
                         &d.name,
                         fraction / 100.,
                         &used.map_or("-".into(), |_| format!("{fraction:.0}%")),
