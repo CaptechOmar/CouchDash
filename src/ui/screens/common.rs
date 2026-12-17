@@ -65,7 +65,7 @@ pub fn lookup_caption(term: &str, first: Option<&str>) -> String {
 
 /// The card shown in place of a section whose service is not configured.
 pub fn not_set_up(r: &mut Renderer, ctx: &Ctx, kind: ServiceKind, y: f32) {
-    let rect = Rect::new(CONTENT.x, y, 900., 260.);
+    let rect = Rect::new(content().x, y, 900., 260.);
     let body = widgets::card(
         r,
         ctx.icons,
@@ -169,11 +169,11 @@ impl Tabs {
 
     /// Title, optional right-hand summary and the tab row. Returns the content top.
     pub fn draw(&self, r: &mut Renderer, title: &str) -> f32 {
-        widgets::heading(r, CONTENT.x, TOP, title);
+        widgets::heading(r, content().x, TOP, title);
         let labels: Vec<&str> = self.labels.to_vec();
         widgets::tabs(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 96.,
             &labels,
             self.selected,
@@ -678,10 +678,10 @@ impl Screen for Releases {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "Interactive search");
+        widgets::heading(r, content().x, TOP, "Interactive search");
         widgets::fitted(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             &self.title,
             BODY,
@@ -689,7 +689,7 @@ impl Screen for Releases {
             MUTED,
             1500.,
         );
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 260.);
+        let area = Rect::new(content().x, 220., content().w, 1080. - 260.);
         if self.loader.loading() && self.loader.data.is_none() {
             widgets::text(
                 r,
@@ -866,10 +866,10 @@ impl Screen for TitleHistory {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "History");
+        widgets::heading(r, content().x, TOP, "History");
         widgets::fitted(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             &self.title,
             BODY,
@@ -877,7 +877,7 @@ impl Screen for TitleHistory {
             MUTED,
             1500.,
         );
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 250.);
+        let area = Rect::new(content().x, 220., content().w, 1080. - 250.);
         if widgets::status(
             r,
             ctx.icons,

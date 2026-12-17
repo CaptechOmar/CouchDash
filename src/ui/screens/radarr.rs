@@ -268,7 +268,7 @@ fn stats_strip(r: &mut Renderer, movies: &[Movie], y: f32) {
         ),
         (format::bytes(s.on_disk), "On disk", TEXT),
     ];
-    let mut x = CONTENT.right();
+    let mut x = content().right();
     for (value, label, color) in tiles.iter().rev() {
         let w =
             r.measure(value, H2, Weight::Semibold)
@@ -407,7 +407,7 @@ impl Screen for Radarr {
                     }
                     return Action::None;
                 }
-                let w = CONTENT.w - if jump { JUMP_W + 16. } else { 0. };
+                let w = content().w - if jump { JUMP_W + 16. } else { 0. };
                 let columns = ((w + 36.) / (POSTER_W + 36.)).floor() as usize;
                 if let Some(next) = grid_move(self.focus, self.shown.len(), columns, key) {
                     self.focus = next;
@@ -471,7 +471,7 @@ impl Screen for Radarr {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, CONTENT.x, TOP, "Radarr");
+            widgets::heading(r, content().x, TOP, "Radarr");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
@@ -480,7 +480,7 @@ impl Screen for Radarr {
             stats_strip(r, movies, TOP + 10.);
         }
         let focused = !self.tabs.focused;
-        let area = Rect::new(CONTENT.x, top, CONTENT.w, 1080. - top - 20.);
+        let area = Rect::new(content().x, top, content().w, 1080. - top - 20.);
         match self.view {
             0 => {
                 if widgets::status(
@@ -707,7 +707,7 @@ pub fn detail_layout(
     chips: &[(String, crate::graphics::renderer::Color)],
     overview: &str,
 ) -> f32 {
-    let art = Rect::new(CONTENT.x, TOP + 10., 340., 510.);
+    let art = Rect::new(content().x, TOP + 10., 340., 510.);
     match poster {
         Some(t) => r.image(t, art, 16., TEXT),
         None => {
@@ -721,7 +721,7 @@ pub fn detail_layout(
         }
     }
     let x = art.right() + 60.;
-    let w = CONTENT.right() - x;
+    let w = content().right() - x;
     let lines = widgets::wrap(r, title, 54., Weight::Semibold, w, 2);
     let mut y = TOP + 10.;
     for line in &lines {
@@ -752,7 +752,7 @@ pub fn detail_layout(
 }
 
 pub fn action_row(r: &mut Renderer, ctx: &Ctx, y: f32, buttons: &[(&str, String)], focus: usize) {
-    let mut x = CONTENT.x;
+    let mut x = content().x;
     for (i, (icon, label)) in buttons.iter().enumerate() {
         let w = widgets::button_width(r, icon, label);
         widgets::button(
@@ -929,13 +929,13 @@ impl Screen for MovieDetail {
         if !m.file_name.is_empty() {
             widgets::fitted(
                 r,
-                CONTENT.x,
+                content().x,
                 y.min(900.) + 100.,
                 &m.file_name,
                 SMALL,
                 Weight::Regular,
                 FAINT,
-                CONTENT.w,
+                content().w,
             );
         }
     }
@@ -1076,7 +1076,7 @@ impl Screen for AddMovie {
 
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
         let items = self.results.data.as_deref().unwrap_or(&[]);
-        let columns = ((CONTENT.w + 36.) / (POSTER_W + 36.)).floor() as usize;
+        let columns = ((content().w + 36.) / (POSTER_W + 36.)).floor() as usize;
         if key == Key::Back {
             return Action::Pop;
         }
@@ -1169,10 +1169,10 @@ impl Screen for AddMovie {
             action_row(r, ctx, y.min(900.), &[button], 0);
             return;
         }
-        widgets::heading(r, CONTENT.x, TOP, "Add a movie");
+        widgets::heading(r, content().x, TOP, "Add a movie");
         widgets::text(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             &super::common::lookup_caption(
                 &self.term,
@@ -1186,7 +1186,7 @@ impl Screen for AddMovie {
             Weight::Regular,
             MUTED,
         );
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 730.);
+        let area = Rect::new(content().x, 220., content().w, 730.);
         if widgets::status(
             r,
             ctx.icons,

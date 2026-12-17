@@ -6,9 +6,9 @@ use crate::ui::{Ctx, theme::*, widgets};
 /// A row of big-number tiles across the content width, starting at `y`.
 pub fn tiles(r: &mut Renderer, y: f32, items: &[(String, &str, Color)]) {
     let n = items.len().max(1) as f32;
-    let w = (CONTENT.w - (n - 1.) * 20.) / n;
+    let w = (content().w - (n - 1.) * 20.) / n;
     for (i, (value, label, color)) in items.iter().enumerate() {
-        let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
+        let rect = Rect::new(content().x + i as f32 * (w + 20.), y, w, 110.);
         r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
         widgets::fitted(
             r,
@@ -36,7 +36,7 @@ pub fn tiles(r: &mut Renderer, y: f32, items: &[(String, &str, Color)]) {
 /// The rounded status pill in the top right corner. Returns its left edge.
 pub fn pill(r: &mut Renderer, label: &str, color: Color) -> f32 {
     let pill_w = r.measure(label, BODY, Weight::Semibold) + 56.;
-    let pill = Rect::new(CONTENT.right() - pill_w, TOP + 20., pill_w, 56.);
+    let pill = Rect::new(content().right() - pill_w, TOP + 20., pill_w, 56.);
     r.rounded(pill, 28., color.alpha(0.18));
     r.rounded(Rect::new(pill.x + 20., pill.y + 22., 12., 12.), 6., color);
     widgets::text(

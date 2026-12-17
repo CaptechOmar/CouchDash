@@ -21,7 +21,29 @@ pub const RAIL_W: f32 = 120.;
 pub const RAIL_OPEN_W: f32 = 330.;
 pub const MARGIN: f32 = 56.;
 /// The area screens draw into, right of the rail.
-pub const CONTENT: Rect = Rect::new(RAIL_W + 40., 0., 1920. - RAIL_W - 40. - MARGIN, 1080.);
+const CONTENT_X: f32 = RAIL_W + 40.;
+
+thread_local! {
+    /// How much wider the side menu is than its icon strip right now.
+    static RAIL_EXTRA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) };
+}
+
+/// Set once per frame by the app: the extra width the side menu has taken while it is open.
+pub fn set_rail_extra(extra: f32) {
+    RAIL_EXTRA.with(|e| e.set(extra));
+}
+
+/// The area screens draw into, right of the side menu. It gets narrower while the menu is wide,
+/// so cards and posters shrink or drop out rather than the page being scaled.
+pub fn content() -> Rect {
+    let extra = RAIL_EXTRA.with(std::cell::Cell::get);
+    Rect::new(
+        CONTENT_X + extra,
+        0.,
+        1920. - CONTENT_X - extra - MARGIN,
+        1080.,
+    )
+}
 pub const TOP: f32 = 48.;
 
 pub const TITLE: f32 = 46.;

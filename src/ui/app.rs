@@ -561,8 +561,7 @@ impl App {
         };
         *rail_open = Some(open);
         let width = RAIL_W + (RAIL_OPEN_W - RAIL_W) * open;
-        let zoom = (1920. - width) / (1920. - RAIL_W);
-        let shift = width - RAIL_W * zoom;
+        super::theme::set_rail_extra(width - RAIL_W);
         if !stack.is_empty() {
             draw_rail(r, &ctx, &items, section, at, open);
         }
@@ -571,15 +570,7 @@ impl App {
             && let Some(screen) = sections[section.index()].as_mut()
         {
             super::clear_hits();
-            let shrunk = stack.is_empty() && open > 0.001;
-            if shrunk {
-                r.set_view(zoom, shift, 0.);
-            }
             screen.draw(r, &mut ctx);
-            if shrunk {
-                r.reset_view();
-                super::transform_hits(0, zoom, shift, 0.);
-            }
         }
         if stack.is_empty() {
             draw_rail(r, &ctx, &items, section, at, open);

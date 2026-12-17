@@ -41,8 +41,8 @@ impl Screen for About {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        let x = CONTENT.x;
-        let w = CONTENT.w;
+        let x = content().x;
+        let w = content().w;
         widgets::heading(r, x, TOP, "About BrewDash");
 
         // The app's own mark comes first and is larger than any third-party logo.

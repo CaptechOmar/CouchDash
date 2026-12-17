@@ -315,13 +315,13 @@ impl Screen for Seerr {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, CONTENT.x, TOP, "Seerr");
+            widgets::heading(r, content().x, TOP, "Seerr");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
         let top = self.tabs.draw(r, "Seerr");
         let focused = !self.tabs.focused;
-        let area = Rect::new(CONTENT.x, top, CONTENT.w, 1080. - top - 20.);
+        let area = Rect::new(content().x, top, content().w, 1080. - top - 20.);
         match self.view {
             0 => {
                 let row_h = 470.;
@@ -406,7 +406,7 @@ impl Screen for Seerr {
                 };
                 widgets::text_right(
                     r,
-                    CONTENT.right(),
+                    content().right(),
                     TOP + 30.,
                     label,
                     SMALL,
@@ -642,7 +642,7 @@ impl Screen for SearchResults {
 
     fn key(&mut self, key: Key, _ctx: &mut Ctx) -> Action {
         let items = self.results.data.as_deref().unwrap_or(&[]);
-        let columns = ((CONTENT.w + 36.) / (POSTER_W + 36.)).floor() as usize;
+        let columns = ((content().w + 36.) / (POSTER_W + 36.)).floor() as usize;
         if key == Key::Back {
             return Action::Pop;
         }
@@ -657,17 +657,17 @@ impl Screen for SearchResults {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "Search");
+        widgets::heading(r, content().x, TOP, "Search");
         widgets::text(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             &format!("Results for \u{201c}{}\u{201d}", self.query),
             BODY,
             Weight::Regular,
             MUTED,
         );
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 730.);
+        let area = Rect::new(content().x, 220., content().w, 730.);
         if widgets::status(
             r,
             ctx.icons,

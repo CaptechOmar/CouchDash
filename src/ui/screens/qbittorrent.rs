@@ -291,7 +291,7 @@ impl Screen for Qbittorrent {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "qBittorrent");
+        widgets::heading(r, content().x, TOP, "qBittorrent");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;
@@ -300,7 +300,7 @@ impl Screen for Qbittorrent {
             widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 200.,
                 true,
                 self.data.error.as_deref(),
@@ -343,7 +343,7 @@ impl Screen for Qbittorrent {
         // Right of the buttons, level with them.
         widgets::text_right(
             r,
-            CONTENT.right(),
+            content().right(),
             322.,
             self.filter().label(),
             SMALL,
@@ -352,7 +352,7 @@ impl Screen for Qbittorrent {
         );
 
         let visible = self.visible();
-        let area = Rect::new(CONTENT.x, 400., CONTENT.w, 640.);
+        let area = Rect::new(content().x, 400., content().w, 640.);
         if visible.is_empty() {
             widgets::empty(
                 r,

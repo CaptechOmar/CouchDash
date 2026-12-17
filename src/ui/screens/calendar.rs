@@ -202,7 +202,7 @@ impl Screen for Calendar {
             self.focus = 0;
             self.scroll.reset();
         }
-        widgets::heading(r, CONTENT.x, TOP, "Calendar");
+        widgets::heading(r, content().x, TOP, "Calendar");
         let label = match self.show {
             Show::All => "Episodes and movies · hold OK to filter",
             Show::Episodes => "Episodes only · hold OK to filter",
@@ -210,14 +210,14 @@ impl Screen for Calendar {
         };
         widgets::text_right(
             r,
-            CONTENT.right(),
+            content().right(),
             TOP + 30.,
             label,
             SMALL,
             Weight::Regular,
             MUTED,
         );
-        let area = Rect::new(CONTENT.x, 170., CONTENT.w, 1080. - 200.);
+        let area = Rect::new(content().x, 170., content().w, 1080. - 200.);
         let none = !ctx.configured(ServiceKind::Sonarr) && !ctx.configured(ServiceKind::Radarr);
         if none {
             widgets::empty(
@@ -257,7 +257,7 @@ impl Screen for Calendar {
         if let Some(error) = &error {
             widgets::fitted(
                 r,
-                CONTENT.x + 420.,
+                content().x + 420.,
                 TOP + 34.,
                 error,
                 SMALL,

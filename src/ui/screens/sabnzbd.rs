@@ -266,9 +266,9 @@ fn summary(r: &mut Renderer, ctx: &Ctx, q: &Queue, y: f32) {
             "Free space",
         ),
     ];
-    let w = (CONTENT.w - 3. * 24.) / 4.;
+    let w = (content().w - 3. * 24.) / 4.;
     for (i, (icon, value, label)) in tiles.iter().enumerate() {
-        let rect = Rect::new(CONTENT.x + i as f32 * (w + 24.), y, w, 110.);
+        let rect = Rect::new(content().x + i as f32 * (w + 24.), y, w, 110.);
         r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
         let color = if i == 0 && q.paused { ORANGE } else { TEXT };
         ctx.icons.draw(
@@ -300,7 +300,7 @@ fn summary(r: &mut Renderer, ctx: &Ctx, q: &Queue, y: f32) {
     if q.speed_limit_percent < 99.5 {
         widgets::text_right(
             r,
-            CONTENT.right(),
+            content().right(),
             TOP + 30.,
             &format!("Speed limited to {:.0}%", q.speed_limit_percent),
             SMALL,
@@ -494,7 +494,7 @@ impl Screen for Sabnzbd {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, CONTENT.x, TOP, "SABnzbd");
+            widgets::heading(r, content().x, TOP, "SABnzbd");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
@@ -506,7 +506,7 @@ impl Screen for Sabnzbd {
                     widgets::status(
                         r,
                         ctx.icons,
-                        CONTENT.x,
+                        content().x,
                         top,
                         true,
                         self.queue.error.as_deref(),
@@ -515,7 +515,7 @@ impl Screen for Sabnzbd {
                     return;
                 };
                 summary(r, ctx, q, top);
-                let area = Rect::new(CONTENT.x, top + 140., CONTENT.w, 1080. - top - 170.);
+                let area = Rect::new(content().x, top + 140., content().w, 1080. - top - 170.);
                 if let Some(error) = &self.queue.error {
                     widgets::status(r, ctx.icons, area.x, area.y, false, Some(error), true);
                 } else if q.items.is_empty() {
@@ -544,7 +544,7 @@ impl Screen for Sabnzbd {
                 }
             }
             1 => {
-                let area = Rect::new(CONTENT.x, top, CONTENT.w, 1080. - top - 30.);
+                let area = Rect::new(content().x, top, content().w, 1080. - top - 30.);
                 if widgets::status(
                     r,
                     ctx.icons,
@@ -646,7 +646,7 @@ impl Screen for Sabnzbd {
                 if widgets::status(
                     r,
                     ctx.icons,
-                    CONTENT.x,
+                    content().x,
                     top,
                     self.stats.loading(),
                     self.stats.error.as_deref(),
@@ -663,9 +663,9 @@ impl Screen for Sabnzbd {
                     ("This month", stats.month),
                     ("All time", stats.total),
                 ];
-                let w = (CONTENT.w - 3. * 24.) / 4.;
+                let w = (content().w - 3. * 24.) / 4.;
                 for (i, (label, value)) in tiles.iter().enumerate() {
-                    let rect = Rect::new(CONTENT.x + i as f32 * (w + 24.), top, w, 110.);
+                    let rect = Rect::new(content().x + i as f32 * (w + 24.), top, w, 110.);
                     r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
                     widgets::text(
                         r,
@@ -686,7 +686,7 @@ impl Screen for Sabnzbd {
                         MUTED,
                     );
                 }
-                let card = Rect::new(CONTENT.x, top + 140., CONTENT.w * 0.62, 520.);
+                let card = Rect::new(content().x, top + 140., content().w * 0.62, 520.);
                 let body = widgets::card(
                     r,
                     ctx.icons,
@@ -716,7 +716,7 @@ impl Screen for Sabnzbd {
                 let servers = Rect::new(
                     card.right() + 24.,
                     top + 140.,
-                    CONTENT.right() - card.right() - 24.,
+                    content().right() - card.right() - 24.,
                     520.,
                 );
                 let body = widgets::card(

@@ -5,6 +5,7 @@ use crate::domain::qbittorrent::{self, Phase};
 use crate::domain::{adguard, dashdot, myspeed};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{Ctx, format, jobs::Loader, theme::*, widgets};
+use std::collections::VecDeque;
 
 /// The services that have a dashboard card of their own.
 pub const SERVICES: [ServiceKind; 4] = [
@@ -20,6 +21,79 @@ pub struct Services {
     myspeed: Loader<myspeed::Overview>,
     dashdot: Loader<(dashdot::Info, dashdot::Load)>,
     qbittorrent: Loader<qbittorrent::Overview>,
+    /// The busiest network reading (down or up, bytes per second) at each recent refresh.
+    net_samples: VecDeque<(f64, f64)>,
+}
+
+/// How long the network bars remember the busiest moment.
+const NET_WINDOW: f64 = 300.;
+/// The bars never treat less than this (bytes per second) as full, so idle noise stays small.
+const NET_FLOOR: f64 = 50_000.;
+
+struct Bar {
+    fraction: f64,
+    color: Color,
+    value: String,
+    caption: &'static str,
+}
+
+/// A rounded box with a title and one or more upright bars that fill from the bottom.
+fn bar_box(r: &mut Renderer, rect: Rect, title: &str, bars: &[Bar]) {
+    r.rounded(rect, 20., PANEL_HI.alpha(0.6));
+    widgets::text(
+        r,
+        rect.x + 18.,
+        rect.y + 14.,
+        title,
+        SMALL,
+        Weight::Regular,
+        MUTED,
+    );
+    let footer = if bars.iter().any(|b| !b.caption.is_empty()) {
+        84.
+    } else {
+        56.
+    };
+    let top = rect.y + 54.;
+    let track_h = (rect.bottom() - footer - top).max(20.);
+    let column = rect.w / bars.len().max(1) as f32;
+    for (n, bar) in bars.iter().enumerate() {
+        let cx = rect.x + column * (n as f32 + 0.5);
+        let track = Rect::new(cx - 22., top, 44., track_h);
+        r.rounded(track, 22., TRACK);
+        let fill = (track_h * bar.fraction.clamp(0., 1.) as f32).max(if bar.fraction > 0. {
+            44.
+        } else {
+            0.
+        });
+        if fill > 0. {
+            r.rounded(
+                Rect::new(track.x, track.bottom() - fill, track.w, fill),
+                22.,
+                bar.color,
+            );
+        }
+        let mut line = |y: f32, text: &str, size: f32, weight: Weight, color: Color| {
+            let w = r.measure(text, size, weight).min(column - 8.);
+            widgets::fitted(r, cx - w / 2., y, text, size, weight, color, column - 8.);
+        };
+        line(
+            track.bottom() + 12.,
+            &bar.value,
+            if bar.caption.is_empty() { BODY } else { SMALL },
+            Weight::Semibold,
+            TEXT,
+        );
+        if !bar.caption.is_empty() {
+            line(
+                track.bottom() + 46.,
+                bar.caption,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+        }
+    }
 }
 
 /// In a half-width card the last number is left out so the rest have room.
@@ -86,7 +160,19 @@ impl Services {
     pub fn update(&mut self, ctx: &mut Ctx, wanted: &[ServiceKind]) {
         self.adguard.poll(ctx.jobs);
         self.myspeed.poll(ctx.jobs);
-        self.dashdot.poll(ctx.jobs);
+        if self.dashdot.poll(ctx.jobs)
+            && let Some((_, load)) = &self.dashdot.data
+        {
+            let busiest = load.down.unwrap_or(0.).max(load.up.unwrap_or(0.));
+            self.net_samples.push_back((ctx.time, busiest));
+            while self
+                .net_samples
+                .front()
+                .is_some_and(|(t, _)| ctx.time - t > NET_WINDOW)
+            {
+                self.net_samples.pop_front();
+            }
+        }
         self.qbittorrent.poll(ctx.jobs);
         for kind in wanted {
             if !ctx.configured(*kind) {
@@ -264,32 +350,117 @@ impl Services {
                     return;
                 };
                 let ram = load.ram.and_then(|u| percent(u, info.ram_total));
-                numbers(
+                let area = Rect::new(
+                    rect.x + 30.,
+                    body - 6.,
+                    rect.w - 60.,
+                    rect.bottom() - body - 20.,
+                );
+                let gap = 16.;
+                // CPU, memory and network: a bar inside a rounded box each.
+                let (small, wide) = (150., 300.);
+                let mut x = area.x;
+                for (label, value, color) in [("CPU", load.cpu, ACCENT), ("Memory", ram, BLUE)] {
+                    let b = Rect::new(x, area.y, small, area.h);
+                    bar_box(
+                        r,
+                        b,
+                        label,
+                        &[Bar {
+                            fraction: value.unwrap_or(0.) / 100.,
+                            color,
+                            value: pct(value),
+                            caption: "",
+                        }],
+                    );
+                    x += small + gap;
+                }
+                // The network bars are measured against the busiest moment of the last few
+                // minutes, so they adapt as traffic changes.
+                let peak = self
+                    .net_samples
+                    .iter()
+                    .map(|(_, v)| *v)
+                    .chain(load.down)
+                    .chain(load.up)
+                    .fold(NET_FLOOR, f64::max);
+                let b = Rect::new(x, area.y, wide, area.h);
+                bar_box(
                     r,
-                    rect,
-                    body,
+                    b,
+                    "Network",
                     &[
-                        (pct(load.cpu), "CPU", ACCENT),
-                        (pct(ram), "RAM", BLUE),
-                        (
-                            load.temp.map_or("-".into(), |t| format!("{t:.0}°C")),
-                            "Temperature",
-                            ORANGE,
-                        ),
-                        (uptime(info.uptime), "Uptime", TEXT),
+                        Bar {
+                            fraction: load.down.unwrap_or(0.) / peak,
+                            color: BLUE,
+                            value: rate(load.down),
+                            caption: "Down",
+                        },
+                        Bar {
+                            fraction: load.up.unwrap_or(0.) / peak,
+                            color: ACCENT,
+                            value: rate(load.up),
+                            caption: "Up",
+                        },
                     ],
                 );
-                let gap = 40.;
-                let half = (below.w - gap) / 2.;
-                // Each drive on its own line.
+                x += wide + gap * 2.;
+                // Temperature and uptime, one above the other.
+                let side = 230.;
+                let side_x = area.right() - side;
+                let half_h = (area.h - gap) / 2.;
+                for (n, (label, value, color)) in [
+                    (
+                        "Temperature",
+                        load.temp.map_or("-".into(), |t| format!("{t:.0}°C")),
+                        ORANGE,
+                    ),
+                    ("Uptime", uptime(info.uptime), TEXT),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let b = Rect::new(side_x, area.y + n as f32 * (half_h + gap), side, half_h);
+                    r.rounded(b, 20., PANEL_HI.alpha(0.6));
+                    widgets::text(
+                        r,
+                        b.x + 20.,
+                        b.y + 14.,
+                        label,
+                        SMALL,
+                        Weight::Regular,
+                        MUTED,
+                    );
+                    widgets::fitted(
+                        r,
+                        b.x + 20.,
+                        b.y + 14. + 34.,
+                        &value,
+                        H2,
+                        Weight::Semibold,
+                        color,
+                        side - 40.,
+                    );
+                }
+                // Storage, each drive on its own line, in the space between.
+                let storage = Rect::new(x, area.y, (side_x - gap * 2. - x).max(120.), area.h);
+                widgets::text(
+                    r,
+                    storage.x,
+                    storage.y + 10.,
+                    "Storage",
+                    SMALL,
+                    Weight::Regular,
+                    MUTED,
+                );
                 for (n, d) in info.drives.iter().take(4).enumerate() {
                     let used = load.drives.get(n).copied();
                     let fraction = used.and_then(|u| percent(u, d.size)).unwrap_or(0.);
                     stats::gauge_row(
                         r,
-                        below.x,
-                        below.y + n as f32 * 36.,
-                        half,
+                        storage.x,
+                        storage.y + 52. + n as f32 * 42.,
+                        storage.w,
                         &d.name,
                         fraction / 100.,
                         &used.map_or("-".into(), |_| format!("{fraction:.0}%")),
@@ -299,35 +470,12 @@ impl Services {
                 if info.drives.is_empty() {
                     widgets::text(
                         r,
-                        below.x,
-                        below.y,
+                        storage.x,
+                        storage.y + 52.,
                         "No drive information",
                         SMALL,
                         Weight::Regular,
                         MUTED,
-                    );
-                }
-                // Network speeds against what the link can carry.
-                let scale = if info.net_capacity > 0. {
-                    info.net_capacity
-                } else {
-                    load.down.unwrap_or(0.).max(load.up.unwrap_or(0.)).max(1e6)
-                };
-                let x = below.x + half + gap;
-                for (n, (label, value, color)) in
-                    [("Download", load.down, BLUE), ("Upload", load.up, ACCENT)]
-                        .into_iter()
-                        .enumerate()
-                {
-                    stats::gauge_row(
-                        r,
-                        x,
-                        below.y + n as f32 * 36.,
-                        half,
-                        label,
-                        value.unwrap_or(0.) / scale,
-                        &rate(value),
-                        color,
                     );
                 }
             }

@@ -142,10 +142,10 @@ impl Screen for Sites {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "My sites");
+        widgets::heading(r, content().x, TOP, "My sites");
         widgets::text(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             "Your own pages on the local network. They open in their own TV app when installed, else in the browser; hold OK to edit.",
             BODY,
@@ -153,7 +153,7 @@ impl Screen for Sites {
             MUTED,
         );
         let sites = &ctx.settings.sites;
-        let area = Rect::new(CONTENT.x, 220., 1200., 1080. - 250.);
+        let area = Rect::new(content().x, 220., 1200., 1080. - 250.);
         let len = sites.len() + 1;
         self.focus = self.focus.min(len - 1);
         let icons = ctx.icons;
@@ -222,9 +222,9 @@ impl Screen for Sites {
             },
         );
         let side = Rect::new(
-            CONTENT.x + 1260.,
+            content().x + 1260.,
             220.,
-            CONTENT.right() - CONTENT.x - 1260.,
+            content().right() - content().x - 1260.,
             380.,
         );
         r.gradient(side, RADIUS, CARD_TOP, CARD_BOTTOM);

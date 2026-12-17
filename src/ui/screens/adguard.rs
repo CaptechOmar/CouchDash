@@ -116,7 +116,7 @@ impl Screen for Adguard {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "AdGuard Home");
+        widgets::heading(r, content().x, TOP, "AdGuard Home");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;
@@ -125,7 +125,7 @@ impl Screen for Adguard {
             widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 200.,
                 true,
                 self.data.error.as_deref(),
@@ -141,7 +141,7 @@ impl Screen for Adguard {
         if let Some(error) = &self.data.error {
             widgets::fitted(
                 r,
-                CONTENT.x + 340.,
+                content().x + 340.,
                 TOP + 33.,
                 error,
                 SMALL,
@@ -166,7 +166,7 @@ impl Screen for Adguard {
         self.button = self.button.min(buttons.len() - 1);
         action_row(r, ctx, 300., &buttons, self.button);
 
-        let card = Rect::new(CONTENT.x, 410., CONTENT.w * 0.58, 630.);
+        let card = Rect::new(content().x, 410., content().w * 0.58, 630.);
         let body = widgets::card(
             r,
             ctx.icons,
@@ -227,7 +227,7 @@ impl Screen for Adguard {
         );
 
         let x = card.right() + 24.;
-        let w = CONTENT.right() - x;
+        let w = content().right() - x;
         for (n, (title, icon, items)) in [
             ("Top queried", "globe-outline", &o.top_queried),
             ("Top blocked", "shield-outline", &o.top_blocked),

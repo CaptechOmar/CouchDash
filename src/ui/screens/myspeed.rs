@@ -107,7 +107,7 @@ impl Screen for Myspeed {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "MySpeed");
+        widgets::heading(r, content().x, TOP, "MySpeed");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;
@@ -116,7 +116,7 @@ impl Screen for Myspeed {
             widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 200.,
                 true,
                 self.data.error.as_deref(),
@@ -135,7 +135,7 @@ impl Screen for Myspeed {
         if let Some(error) = &self.data.error {
             widgets::fitted(
                 r,
-                CONTENT.x + 300.,
+                content().x + 300.,
                 TOP + 33.,
                 error,
                 SMALL,
@@ -173,7 +173,7 @@ impl Screen for Myspeed {
         self.button = self.button.min(buttons.len() - 1);
         action_row(r, ctx, 300., &buttons, self.button);
 
-        let card = Rect::new(CONTENT.x, 410., CONTENT.w * 0.58, 630.);
+        let card = Rect::new(content().x, 410., content().w * 0.58, 630.);
         let body = widgets::card(
             r,
             ctx.icons,
@@ -241,7 +241,7 @@ impl Screen for Myspeed {
         }
 
         let x = card.right() + 24.;
-        let w = CONTENT.right() - x;
+        let w = content().right() - x;
         let avg = o.averages();
         let averages = Rect::new(x, 410., w, 300.);
         let at = widgets::card(

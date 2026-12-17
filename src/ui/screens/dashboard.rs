@@ -955,12 +955,12 @@ impl Screen for Dashboard {
                 .map(|c| card_height(cards[*c]))
                 .fold(0., f32::max);
             let w = if row.len() > 1 {
-                (CONTENT.w - gap) / 2.
+                (content().w - gap) / 2.
             } else {
-                CONTENT.w
+                content().w
             };
             for (k, c) in row.iter().enumerate() {
-                slots[*c] = (y, CONTENT.x + k as f32 * (w + gap), w, h);
+                slots[*c] = (y, content().x + k as f32 * (w + gap), w, h);
             }
             y += h + gap;
         }
@@ -972,7 +972,7 @@ impl Screen for Dashboard {
         self.scroll.step();
         let mut ring_target: Option<(Rect, f32)> = None;
 
-        widgets::heading(r, CONTENT.x, TOP - self.scroll.offset, "Dashboard");
+        widgets::heading(r, content().x, TOP - self.scroll.offset, "Dashboard");
         let now = format::now();
         let clock = format!(
             "{} {}  {:02}:{:02}",
@@ -983,7 +983,7 @@ impl Screen for Dashboard {
         );
         widgets::text_right(
             r,
-            CONTENT.right(),
+            content().right(),
             TOP + 30. - self.scroll.offset,
             &clock,
             H2,
@@ -991,7 +991,7 @@ impl Screen for Dashboard {
             MUTED,
         );
 
-        r.push_clip(Rect::new(CONTENT.x - 20., 0., CONTENT.w + 40., 1080.));
+        r.push_clip(Rect::new(content().x - 20., 0., content().w + 40., 1080.));
         let recent_items = self.recent_items();
         for (i, card) in cards.iter().enumerate() {
             let (offset, x, w, h) = slots[i];
@@ -1012,7 +1012,9 @@ impl Screen for Dashboard {
                     match kind {
                         ServiceKind::Sabnzbd => self.draw_sabnzbd(r, ctx, rect),
                         ServiceKind::Pihole => self.draw_pihole(r, ctx, rect),
-                        _ => self.services.draw(r, ctx, *kind, rect, rect.w < CONTENT.w),
+                        _ => self
+                            .services
+                            .draw(r, ctx, *kind, rect, rect.w < content().w),
                     }
                     if focused {
                         ring_target = Some((rect, RADIUS));
@@ -1057,6 +1059,11 @@ impl Screen for Dashboard {
                             (icon, label)
                         };
                         let w = widgets::button_width(r, icon, label);
+                        // While the side menu is wide there is less room: leave out what does not
+                        // fit beside the Customise button.
+                        if x + w > rect.right() - 30. - 64. - 24. {
+                            break;
+                        }
                         let b = Rect::new(x, bar.bottom() + 22., w, 64.);
                         widgets::button(r, ctx.icons, b, icon, label, focused && n + 1 == column);
                         crate::ui::hit(b, crate::ui::zone::ROWS + i as u16, n + 1);

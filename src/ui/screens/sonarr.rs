@@ -487,7 +487,7 @@ impl Screen for Sonarr {
                     }
                     return Action::None;
                 }
-                let w = CONTENT.w - if jump { JUMP_W + 16. } else { 0. };
+                let w = content().w - if jump { JUMP_W + 16. } else { 0. };
                 let columns = ((w + 36.) / (POSTER_W + 36.)).floor() as usize;
                 if let Some(next) = grid_move(self.focus, self.shown.len(), columns, key) {
                     self.focus = next;
@@ -551,7 +551,7 @@ impl Screen for Sonarr {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, CONTENT.x, TOP, "Sonarr");
+            widgets::heading(r, content().x, TOP, "Sonarr");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
@@ -567,7 +567,7 @@ impl Screen for Sonarr {
             );
             widgets::text_right(
                 r,
-                CONTENT.right(),
+                content().right(),
                 TOP + 30.,
                 &summary,
                 BODY,
@@ -576,7 +576,7 @@ impl Screen for Sonarr {
             );
         }
         let focused = !self.tabs.focused;
-        let area = Rect::new(CONTENT.x, top, CONTENT.w, 1080. - top - 20.);
+        let area = Rect::new(content().x, top, content().w, 1080. - top - 20.);
         match self.view {
             0 => {
                 if widgets::status(
@@ -901,11 +901,11 @@ impl Screen for SeriesDetail {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         let Some(s) = self.series.data.clone() else {
-            widgets::heading(r, CONTENT.x, TOP, &self.title);
+            widgets::heading(r, content().x, TOP, &self.title);
             widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 220.,
                 true,
                 self.series.error.as_deref(),
@@ -958,7 +958,7 @@ impl Screen for SeriesDetail {
         self.scroll.follow(target, target + row_h, 1080. - 160.);
         self.scroll.step();
         let offset = self.scroll.offset;
-        r.push_clip(Rect::new(CONTENT.x - 20., 0., CONTENT.w + 40., 1080.));
+        r.push_clip(Rect::new(content().x - 20., 0., content().w + 40., 1080.));
         if offset < header_h {
             let y = detail_layout(
                 r,
@@ -1002,7 +1002,7 @@ impl Screen for SeriesDetail {
             if y < -row_h || y > 1080. {
                 continue;
             }
-            let rect = Rect::new(CONTENT.x, y, CONTENT.w.min(1400.), row_h - 14.);
+            let rect = Rect::new(content().x, y, content().w.min(1400.), row_h - 14.);
             crate::ui::hit(rect, crate::ui::zone::CONTENT, i);
             let focused = self.focus == i + 1;
             widgets::row(r, rect, focused);
@@ -1140,17 +1140,17 @@ impl Screen for SeasonScreen {
         } else {
             format!("Season {}", self.season)
         };
-        widgets::heading(r, CONTENT.x, TOP, &name);
+        widgets::heading(r, content().x, TOP, &name);
         widgets::text(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             &self.title,
             BODY,
             Weight::Regular,
             MUTED,
         );
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 250.);
+        let area = Rect::new(content().x, 220., content().w, 1080. - 250.);
         if widgets::status(
             r,
             ctx.icons,
@@ -1277,7 +1277,7 @@ impl Screen for AddSeries {
 
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
         let items = self.results.data.as_deref().unwrap_or(&[]);
-        let columns = ((CONTENT.w + 36.) / (POSTER_W + 36.)).floor() as usize;
+        let columns = ((content().w + 36.) / (POSTER_W + 36.)).floor() as usize;
         if key == Key::Back {
             return Action::Pop;
         }
@@ -1378,10 +1378,10 @@ impl Screen for AddSeries {
             super::radarr::action_row(r, ctx, y.min(900.), &[button], 0);
             return;
         }
-        widgets::heading(r, CONTENT.x, TOP, "Add a series");
+        widgets::heading(r, content().x, TOP, "Add a series");
         widgets::text(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86.,
             &super::common::lookup_caption(
                 &self.term,
@@ -1395,7 +1395,7 @@ impl Screen for AddSeries {
             Weight::Regular,
             MUTED,
         );
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 730.);
+        let area = Rect::new(content().x, 220., content().w, 730.);
         if widgets::status(
             r,
             ctx.icons,

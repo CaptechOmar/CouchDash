@@ -72,7 +72,7 @@ impl Screen for Dashdot {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "dashdot");
+        widgets::heading(r, content().x, TOP, "dashdot");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;
@@ -81,7 +81,7 @@ impl Screen for Dashdot {
             widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 200.,
                 true,
                 self.load.error.as_deref(),
@@ -108,20 +108,20 @@ impl Screen for Dashdot {
         .join(" · ");
         widgets::fitted(
             r,
-            CONTENT.x + 300.,
+            content().x + 300.,
             TOP + 33.,
             &about,
             SMALL,
             Weight::Regular,
             FAINT,
-            (left - CONTENT.x - 340.).max(200.),
+            (left - content().x - 340.).max(200.),
         );
 
         let gap = 24.;
-        let w = (CONTENT.w - gap) / 2.;
+        let w = (content().w - gap) / 2.;
         let h = (1040. - 170. - gap) / 2.;
         let cell = |col: f32, row: f32| {
-            Rect::new(CONTENT.x + col * (w + gap), 170. + row * (h + gap), w, h)
+            Rect::new(content().x + col * (w + gap), 170. + row * (h + gap), w, h)
         };
         let chart = |rect: Rect, body: f32| {
             Rect::new(

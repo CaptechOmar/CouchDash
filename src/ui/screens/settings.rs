@@ -288,7 +288,7 @@ impl Screen for SettingsScreen {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        let x = CONTENT.x;
+        let x = content().x;
         widgets::heading(r, x, TOP, "Settings");
         widgets::text(
             r,
@@ -476,7 +476,7 @@ impl Screen for SettingsScreen {
         r.pop_clip();
 
         let panel_x = x + w + 60.;
-        let panel_w = CONTENT.right() - panel_x;
+        let panel_w = content().right() - panel_x;
         match ctx.phone {
             Some(url) => {
                 let panel = Rect::new(panel_x, ROWS_TOP, panel_w, 680.);
@@ -756,7 +756,7 @@ impl Screen for ServiceEdit {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        let x = CONTENT.x;
+        let x = content().x;
         widgets::heading(r, x, TOP, self.kind.name());
         let state = &ctx.conn[self.kind.index()];
         widgets::fitted(
@@ -836,7 +836,7 @@ impl Screen for ServiceEdit {
             }
         }
         r.pop_clip();
-        let side = Rect::new(x + 1240., top, CONTENT.right() - x - 1240., 300.);
+        let side = Rect::new(x + 1240., top, content().right() - x - 1240., 300.);
         r.gradient(side, RADIUS, CARD_TOP, CARD_BOTTOM);
         widgets::paragraph(
             r,
@@ -1006,7 +1006,7 @@ impl Screen for AccountsEdit {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        let x = CONTENT.x;
+        let x = content().x;
         widgets::heading(r, x, TOP, "Online lists");
         widgets::paragraph(
             r,
@@ -1015,7 +1015,7 @@ impl Screen for AccountsEdit {
             "Optional. With Seerr set up, the dashboard's trending, popular and upcoming rows come from Seerr; otherwise from TMDB, which uses the app's built-in key when there is one (enter your own to use it instead). Trakt fills most anticipated and needs your own free client ID.",
             BODY,
             MUTED,
-            CONTENT.w,
+            content().w,
             2,
         );
         for (i, (label, hint)) in ACCOUNT_ROWS.iter().enumerate() {

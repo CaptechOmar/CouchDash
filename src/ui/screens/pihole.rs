@@ -173,7 +173,7 @@ impl Screen for Pihole {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, CONTENT.x, TOP, "Pi-hole");
+        widgets::heading(r, content().x, TOP, "Pi-hole");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;
@@ -182,7 +182,7 @@ impl Screen for Pihole {
             widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 200.,
                 true,
                 self.data.error.as_deref(),
@@ -192,7 +192,7 @@ impl Screen for Pihole {
         };
         let (label, color) = status_label(&o);
         let pill_w = r.measure(&label, BODY, Weight::Semibold) + 56.;
-        let pill = Rect::new(CONTENT.right() - pill_w, TOP + 20., pill_w, 56.);
+        let pill = Rect::new(content().right() - pill_w, TOP + 20., pill_w, 56.);
         r.rounded(pill, 28., color.alpha(0.18));
         r.rounded(Rect::new(pill.x + 20., pill.y + 22., 12., 12.), 6., color);
         widgets::text(
@@ -221,7 +221,7 @@ impl Screen for Pihole {
         if let Some(error) = &self.data.error {
             widgets::fitted(
                 r,
-                CONTENT.x + 300.,
+                content().x + 300.,
                 TOP + 33.,
                 error,
                 SMALL,
@@ -240,9 +240,9 @@ impl Screen for Pihole {
             (s.clients.to_string(), "Active clients", TEXT),
         ];
         let y = 160.;
-        let w = (CONTENT.w - 4. * 20.) / 5.;
+        let w = (content().w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
-            let rect = Rect::new(CONTENT.x + i as f32 * (w + 20.), y, w, 110.);
+            let rect = Rect::new(content().x + i as f32 * (w + 20.), y, w, 110.);
             r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
             widgets::fitted(
                 r,
@@ -269,7 +269,7 @@ impl Screen for Pihole {
         self.button = self.button.min(buttons.len() - 1);
         action_row(r, ctx, 300., &buttons, self.button);
 
-        let card = Rect::new(CONTENT.x, 410., CONTENT.w * 0.58, 630.);
+        let card = Rect::new(content().x, 410., content().w * 0.58, 630.);
         let body = widgets::card(
             r,
             ctx.icons,
@@ -308,7 +308,7 @@ impl Screen for Pihole {
         );
 
         let x = card.right() + 24.;
-        let w = CONTENT.right() - x;
+        let w = content().right() - x;
         for (n, (title, icon, items)) in [
             ("Top blocked", "shield-outline", &o.top_blocked),
             ("Top clients", "desktop-outline", &o.top_clients),

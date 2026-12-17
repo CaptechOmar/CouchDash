@@ -232,10 +232,10 @@ impl Screen for Search {
             1080. - 200.,
         );
         self.scroll.step();
-        widgets::heading(r, CONTENT.x, TOP - self.scroll.offset, "Search");
+        widgets::heading(r, content().x, TOP - self.scroll.offset, "Search");
         widgets::fitted(
             r,
-            CONTENT.x,
+            content().x,
             TOP + 86. - self.scroll.offset,
             &format!("Results for \u{201c}{}\u{201d}", self.query),
             BODY,
@@ -257,7 +257,7 @@ impl Screen for Search {
             if !widgets::status(
                 r,
                 ctx.icons,
-                CONTENT.x,
+                content().x,
                 220.,
                 loading,
                 error.as_deref(),
@@ -266,7 +266,7 @@ impl Screen for Search {
                 widgets::empty(
                     r,
                     ctx.icons,
-                    CONTENT.x,
+                    content().x,
                     220.,
                     "search-outline",
                     "Nothing found",
@@ -274,7 +274,7 @@ impl Screen for Search {
             }
             return;
         }
-        let area = Rect::new(CONTENT.x, 220., CONTENT.w, 1080. - 220.);
+        let area = Rect::new(content().x, 220., content().w, 1080. - 220.);
         r.push_clip(Rect::new(
             area.x - 20.,
             area.y - 10.,
