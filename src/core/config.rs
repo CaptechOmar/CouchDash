@@ -289,6 +289,17 @@ pub fn mask(secret: &str) -> String {
     }
 }
 
+/// How graphs are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphStyle {
+    /// Thin bars.
+    #[default]
+    Bars,
+    /// A continuous line with a soft fill.
+    Smooth,
+}
+
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -316,6 +327,8 @@ pub struct Settings {
     pub dashboard_order: Vec<String>,
     /// Dashboard cards the user hid.
     pub dashboard_hidden: Vec<String>,
+    /// Bars or continuous lines for the graphs.
+    pub graph_style: GraphStyle,
 }
 
 impl std::fmt::Debug for Settings {
@@ -338,6 +351,7 @@ impl std::fmt::Debug for Settings {
             .field("rating_country", &self.rating_country)
             .field("dashboard_order", &self.dashboard_order)
             .field("dashboard_hidden", &self.dashboard_hidden)
+            .field("graph_style", &self.graph_style)
             .finish()
     }
 }

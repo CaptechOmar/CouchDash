@@ -14,6 +14,11 @@ pub const ACCENT: Color = Color::rgb(0x5fd38d);
 pub const ORANGE: Color = Color::rgb(0xf0a53a);
 pub const RED: Color = Color::rgb(0xe5534b);
 pub const BLUE: Color = Color::rgb(0x58a6ff);
+/// dashdot's own colours, used by its dashboard card and its full screen.
+pub const DASH_CPU: Color = Color::rgb(0x52d7ff);
+pub const DASH_MEMORY: Color = Color::rgb(0xff5260);
+pub const DASH_YELLOW: Color = Color::rgb(0xffd745);
+pub const DASH_GREEN: Color = Color::rgb(0x49e37a);
 pub const TRACK: Color = Color::rgb(0x3a424c);
 pub const FOCUS: Color = Color::rgb(0xffffff);
 
@@ -24,6 +29,8 @@ pub const MARGIN: f32 = 56.;
 const CONTENT_X: f32 = RAIL_W + 40.;
 
 thread_local! {
+    /// Whether graphs draw as continuous lines instead of bars.
+    static GRAPH_SMOOTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How much wider the side menu is than its icon strip right now.
     static RAIL_EXTRA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.) };
 }
@@ -56,3 +63,13 @@ pub const RADIUS: f32 = 18.;
 
 pub const POSTER_W: f32 = 200.;
 pub const POSTER_H: f32 = 300.;
+
+/// Set once per frame by the app from the Appearance setting.
+pub fn set_graph_smooth(smooth: bool) {
+    GRAPH_SMOOTH.with(|g| g.set(smooth));
+}
+
+/// True when graphs should be continuous lines instead of bars.
+pub fn graph_smooth() -> bool {
+    GRAPH_SMOOTH.with(std::cell::Cell::get)
+}

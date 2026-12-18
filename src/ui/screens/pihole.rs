@@ -2,6 +2,7 @@
 //! or resuming blocking.
 use super::common::{not_set_up, not_set_up_key};
 use super::radarr::action_row;
+use super::stats;
 use crate::core::config::{ServiceConfig, ServiceKind};
 use crate::domain::pihole::{self, Overview, Version};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
@@ -76,11 +77,27 @@ pub fn chart(r: &mut Renderer, o: &Overview, area: Rect) {
     let slot = plot.w / hours.len() as f32;
     r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
     let offset = format::local_offset().whole_seconds() as i64;
+    let smooth = graph_smooth() && hours.len() > 1;
+    if smooth {
+        let frac = |pick: fn(&(i64, i64, i64)) -> i64| -> Vec<f64> {
+            hours.iter().map(|h| pick(h) as f64 / max as f64).collect()
+        };
+        stats::smooth_line(r, plot, &frac(|h| h.1), slot / 2., BLUE, 1., true, false);
+        stats::smooth_line(r, plot, &frac(|h| h.2), slot / 2., RED, 1., true, false);
+    }
     for (i, (hour, total, blocked)) in hours.iter().enumerate() {
         let x = plot.x + i as f32 * slot + slot * 0.18;
         let w = slot * 0.64;
-        let h = plot.h * *total as f32 / max;
-        let hb = plot.h * *blocked as f32 / max;
+        let h = if smooth {
+            0.
+        } else {
+            plot.h * *total as f32 / max
+        };
+        let hb = if smooth {
+            0.
+        } else {
+            plot.h * *blocked as f32 / max
+        };
         if h > 0. {
             r.rounded(Rect::new(x, plot.bottom() - h, w, h), 3., BLUE.alpha(0.55));
         }

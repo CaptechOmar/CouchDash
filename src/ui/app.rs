@@ -562,6 +562,9 @@ impl App {
         *rail_open = Some(open);
         let width = RAIL_W + (RAIL_OPEN_W - RAIL_W) * open;
         super::theme::set_rail_extra(width - RAIL_W);
+        super::theme::set_graph_smooth(
+            ctx.settings.graph_style == crate::core::config::GraphStyle::Smooth,
+        );
         if !stack.is_empty() {
             draw_rail(r, &ctx, &items, section, at, open);
         }

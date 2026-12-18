@@ -1,5 +1,6 @@
 //! SABnzbd: queue with per-item actions, history, statistics and queue-wide options.
 use super::common::{LIST_ROW, TabEvent, Tabs, list, list_move, not_set_up, not_set_up_key};
+use super::stats;
 use crate::core::config::{ServiceConfig, ServiceKind};
 use crate::domain::sabnzbd::{
     self, Action as Sab, HistoryItem, Priority, Queue, QueueItem, ServerStats,
@@ -331,10 +332,15 @@ pub fn chart(r: &mut Renderer, stats: &ServerStats, area: Rect) {
         );
     }
     let slot = plot.w / days.len() as f32;
+    let smooth = graph_smooth() && days.len() > 1;
+    if smooth {
+        let frac: Vec<f64> = days.iter().map(|d| d.1 / max).collect();
+        stats::smooth_line(r, plot, &frac, slot / 2., ORANGE, 1., true, false);
+    }
     for (i, (date, bytes)) in days.iter().enumerate() {
         let h = (plot.h * (*bytes / max) as f32).max(if *bytes > 0. { 6. } else { 0. });
         let x = plot.x + i as f32 * slot + slot * 0.25;
-        if h > 0. {
+        if h > 0. && !smooth {
             r.gradient(
                 Rect::new(x, plot.bottom() - h, slot * 0.5, h),
                 slot * 0.25,

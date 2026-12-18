@@ -1,6 +1,7 @@
 //! One module per section, plus pieces they share.
 pub mod about;
 pub mod adguard;
+pub mod appearance;
 pub mod calendar;
 pub mod common;
 pub mod dash_cards;

@@ -5,7 +5,7 @@ use super::radarr::action_row;
 use super::stats;
 use crate::core::config::ServiceKind;
 use crate::domain::myspeed::{self, Overview};
-use crate::graphics::renderer::{Rect, Renderer, Weight};
+use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
 
 const KIND: ServiceKind = ServiceKind::Myspeed;
@@ -16,14 +16,6 @@ fn mbps(v: f64) -> String {
     } else {
         format!("{v:.1} Mbps")
     }
-}
-
-/// "08:30" in the TV's local time.
-fn clock(unix: i64) -> String {
-    let at = time::OffsetDateTime::from_unix_timestamp(unix)
-        .map(|t| t.to_offset(format::local_offset()))
-        .unwrap_or_else(|_| format::now());
-    format!("{:02}:{:02}", at.hour(), at.minute())
 }
 
 #[derive(Default)]
@@ -145,94 +137,112 @@ impl Screen for Myspeed {
             );
         }
 
-        let latest = o.latest();
-        let dash = || "–".to_owned();
-        stats::tiles(
-            r,
-            160.,
-            &[
-                (
-                    latest.map_or_else(dash, |t| mbps(t.download)),
-                    "Download",
-                    BLUE,
-                ),
-                (
-                    latest.map_or_else(dash, |t| mbps(t.upload)),
-                    "Upload",
-                    ACCENT,
-                ),
-                (
-                    latest.map_or_else(dash, |t| format!("{:.0} ms", t.ping)),
-                    "Ping",
-                    TEXT,
-                ),
-                (latest.map_or_else(dash, |t| clock(t.at)), "Last test", TEXT),
-            ],
-        );
         let buttons = self.buttons();
         self.button = self.button.min(buttons.len() - 1);
-        action_row(r, ctx, 300., &buttons, self.button);
+        action_row(r, ctx, 130., &buttons, self.button);
 
-        let card = Rect::new(content().x, 410., content().w * 0.58, 630.);
-        let body = widgets::card(
+        let week = o.summary(format::now().unix_timestamp() - 7 * 86_400);
+        let x = content().x;
+        let w = content().w;
+        let gap = 18.;
+
+        // Row 1: the week at a glance and the last test.
+        let top = 226.;
+        let overview = Rect::new(x, top, w * 0.58 - gap / 2., 200.);
+        let at = panel(r, overview, "Test overview of the last 7 days");
+        let lines = [
+            ("Total tests", week.total.to_string()),
+            ("Failed tests", week.failed.to_string()),
+            ("Average duration", format!("{:.0}s", week.duration)),
+        ];
+        for (i, (name, value)) in lines.iter().enumerate() {
+            readout(r, overview, at + i as f32 * 42., name, value, DASH_GREEN);
+        }
+        let last = Rect::new(overview.right() + gap, top, w - overview.w - gap, 200.);
+        let at = panel(r, last, "Last test");
+        let latest = o.latest();
+        let dash = || "–".to_owned();
+        let lines = [
+            (
+                "Ping",
+                latest.map_or_else(dash, |t| format!("{:.0} ms", t.ping)),
+                DASH_GREEN,
+            ),
+            (
+                "Upload",
+                latest.map_or_else(dash, |t| mbps(t.upload)),
+                ORANGE,
+            ),
+            (
+                "Download",
+                latest.map_or_else(dash, |t| mbps(t.download)),
+                ORANGE,
+            ),
+        ];
+        for (i, (name, value, color)) in lines.iter().enumerate() {
+            readout(r, last, at + i as f32 * 42., name, value, *color);
+        }
+
+        // Row 2: failed and manual tests as rings, with the speed history between them.
+        let top = top + 200. + gap;
+        let third = (w - 2. * gap) / 3.;
+        let boxes: Vec<Rect> = (0..3)
+            .map(|i| Rect::new(x + i as f32 * (third + gap), top, third, 296.))
+            .collect();
+        let finished = week.total - week.failed;
+        let at = panel(r, boxes[0], "Failed tests");
+        ring(
             r,
-            ctx.icons,
-            card,
-            "pulse-outline",
-            "From MySpeed",
-            "Recent tests",
+            boxes[0],
+            at,
+            &[
+                (week.failed as f64 / week.total.max(1) as f64, RED),
+                (finished as f64 / week.total.max(1) as f64, BLUE),
+            ],
+            &week.failed.to_string(),
         );
-        widgets::text_right(
+        let at = panel(r, boxes[2], "Manual tests");
+        ring(
             r,
-            card.right() - 30.,
-            card.y + 40.,
-            "upload",
-            SMALL,
-            Weight::Regular,
-            ACCENT,
+            boxes[2],
+            at,
+            &[
+                (week.manual as f64 / week.total.max(1) as f64, ORANGE),
+                (
+                    (week.total - week.manual) as f64 / week.total.max(1) as f64,
+                    DASH_GREEN,
+                ),
+            ],
+            &week.manual.to_string(),
         );
-        widgets::text_right(
-            r,
-            card.right() - 150.,
-            card.y + 40.,
-            "download",
-            SMALL,
-            Weight::Regular,
-            BLUE,
-        );
+
         // Oldest first, failed tests left out.
         let ok: Vec<&myspeed::Test> = o
             .tests
             .iter()
             .rev()
-            .filter(|t| t.error.is_empty())
+            .filter(|t| t.error.is_empty() && t.at >= format::now().unix_timestamp() - 7 * 86_400)
             .collect();
         let grow = stats::grow(self.shown_at.unwrap_or(ctx.time), ctx.time);
-        let step = (ok.len() / 6).max(1);
-        stats::grouped_bars(
-            r,
-            Rect::new(
-                card.x + 30.,
-                body + 10.,
-                card.w - 60.,
-                card.bottom() - body - 40.,
-            ),
-            &[
-                (BLUE.alpha(0.8), ok.iter().map(|t| t.download).collect()),
-                (ACCENT, ok.iter().map(|t| t.upload).collect()),
-            ],
-            grow,
-            |i| {
-                (i % step == 0)
-                    .then(|| ok.get(i).map(|t| clock(t.at)))
-                    .flatten()
-            },
+        let at = panel(r, boxes[1], "Speed");
+        let down: Vec<f64> = ok.iter().map(|t| t.download).collect();
+        let up: Vec<f64> = ok.iter().map(|t| t.upload).collect();
+        let peak = down.iter().chain(&up).copied().fold(1., f64::max);
+        let area = Rect::new(
+            boxes[1].x + 70.,
+            at + 6.,
+            boxes[1].w - 100.,
+            boxes[1].h - (at - boxes[1].y) - 70.,
         );
+        axis(r, boxes[1], area, peak, "Mbps");
+        line(r, area, &down, peak, DASH_GREEN, grow);
+        line(r, area, &up, peak, BLUE, grow);
+        legend(r, boxes[1], &[("Download", DASH_GREEN), ("Upload", BLUE)]);
         if ok.is_empty() {
             widgets::text(
                 r,
-                card.x + 30.,
-                body + 10.,
+                boxes[1].x + 30.,
+                at + 6.,
                 "No finished tests yet",
                 BODY,
                 Weight::Regular,
@@ -240,106 +250,160 @@ impl Screen for Myspeed {
             );
         }
 
-        let x = card.right() + 24.;
-        let w = content().right() - x;
-        let avg = o.averages();
-        let averages = Rect::new(x, 410., w, 300.);
-        let at = widgets::card(
-            r,
-            ctx.icons,
-            averages,
-            "trending-up-outline",
-            "From MySpeed",
-            "Averages",
+        // Row 3: how long tests take, the ping, and the speed ranges.
+        let top = top + 296. + gap;
+        let height = 1080. - top - 36.;
+        let quarter = (w - 3. * gap) / 4.;
+        let boxes: Vec<Rect> = (0..4)
+            .map(|i| Rect::new(x + i as f32 * (quarter + gap), top, quarter, height))
+            .collect();
+        let at = panel(r, boxes[0], "Test duration");
+        let secs: Vec<f64> = ok.iter().map(|t| t.duration).collect();
+        let peak = secs.iter().copied().fold(1., f64::max);
+        let area = Rect::new(
+            boxes[0].x + 70.,
+            at + 6.,
+            boxes[0].w - 100.,
+            height - (at - top) - 40.,
         );
-        let rows = [
-            (
-                "Download",
-                mbps(avg.download),
-                format!("best {}", mbps(avg.best_download)),
-            ),
-            (
-                "Upload",
-                mbps(avg.upload),
-                format!("best {}", mbps(avg.best_upload)),
-            ),
-            (
-                "Ping",
-                format!("{:.0} ms", avg.ping),
-                format!("{} tests", avg.count),
-            ),
-        ];
-        for (i, (name, value, note)) in rows.iter().enumerate() {
-            let y = at - 6. + i as f32 * 62.;
-            widgets::text(r, averages.x + 30., y, name, SMALL, Weight::Regular, MUTED);
-            widgets::text(r, averages.x + 190., y, value, BODY, Weight::Semibold, TEXT);
-            widgets::text_right(
-                r,
-                averages.right() - 30.,
-                y + 2.,
-                note,
-                SMALL,
-                Weight::Regular,
-                FAINT,
-            );
-        }
+        axis(r, boxes[0], area, peak, "s");
+        line(r, area, &secs, peak, DASH_CPU, grow);
 
-        let recent = Rect::new(x, 726., w, 314.);
-        let at = widgets::card(
-            r,
-            ctx.icons,
-            recent,
-            "time-outline",
-            "From MySpeed",
-            "Latest results",
+        let at = panel(r, boxes[1], "Ping");
+        let ping: Vec<f64> = ok.iter().map(|t| t.ping).collect();
+        let peak = ping.iter().copied().fold(1., f64::max);
+        let area = Rect::new(
+            boxes[1].x + 70.,
+            at + 6.,
+            boxes[1].w - 100.,
+            height - (at - top) - 40.,
         );
-        for (i, t) in o.tests.iter().take(4).enumerate() {
-            let y = at - 6. + i as f32 * 52.;
-            widgets::text(
-                r,
-                recent.x + 30.,
-                y,
-                &clock(t.at),
-                SMALL,
-                Weight::Regular,
-                MUTED,
-            );
-            if t.error.is_empty() {
-                widgets::text(
-                    r,
-                    recent.x + 130.,
-                    y,
-                    &format!(
-                        "{:.0} / {:.0} Mbps · {:.0} ms",
-                        t.download, t.upload, t.ping
-                    ),
-                    SMALL,
-                    Weight::Regular,
-                    TEXT,
-                );
-            } else {
-                widgets::fitted(
-                    r,
-                    recent.x + 130.,
-                    y,
-                    "Failed",
-                    SMALL,
-                    Weight::Regular,
-                    RED,
-                    w - 260.,
-                );
-            }
-            if t.kind == "custom" {
-                widgets::text_right(
-                    r,
-                    recent.right() - 30.,
-                    y,
-                    "manual",
-                    SMALL,
-                    Weight::Regular,
-                    FAINT,
-                );
+        axis(r, boxes[1], area, peak, "ms");
+        line(r, area, &ping, peak, DASH_GREEN, grow);
+
+        for (rect, title, range) in [
+            (boxes[2], "Download values", week.download),
+            (boxes[3], "Upload values", week.upload),
+        ] {
+            let at = panel(r, rect, title);
+            for (i, (name, v)) in [
+                ("Minimum", range.min),
+                ("Maximum", range.max),
+                ("Average", range.avg),
+            ]
+            .iter()
+            .enumerate()
+            {
+                readout(r, rect, at + i as f32 * 62., name, &mbps(*v), DASH_GREEN);
             }
         }
+    }
+}
+
+/// A card with a title; returns where its content starts.
+fn panel(r: &mut Renderer, rect: Rect, title: &str) -> f32 {
+    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+    widgets::fitted(
+        r,
+        rect.x + 26.,
+        rect.y + 18.,
+        title,
+        BODY,
+        Weight::Semibold,
+        TEXT,
+        rect.w - 52.,
+    );
+    rect.y + 72.
+}
+
+/// A name on the left and its value, coloured, on the right.
+fn readout(r: &mut Renderer, rect: Rect, y: f32, name: &str, value: &str, color: Color) {
+    widgets::text(r, rect.x + 26., y, name, BODY, Weight::Regular, TEXT);
+    widgets::text_right(
+        r,
+        rect.right() - 26.,
+        y,
+        value,
+        BODY,
+        Weight::Semibold,
+        color,
+    );
+}
+
+/// A ring with a number in the middle, filling the card below its title.
+fn ring(r: &mut Renderer, rect: Rect, at: f32, parts: &[(f64, Color)], centre: &str) {
+    let radius = ((rect.bottom() - at - 20.) / 2.).min(rect.w / 2. - 30.);
+    let c = (rect.x + rect.w / 2., at + (rect.bottom() - at) / 2.);
+    stats::donut(r, c, radius, 30., parts);
+    let tw = r.measure(centre, TITLE, Weight::Semibold);
+    widgets::text(
+        r,
+        c.0 - tw / 2.,
+        c.1 - 28.,
+        centre,
+        TITLE,
+        Weight::Semibold,
+        TEXT,
+    );
+}
+
+/// The top and bottom values of a chart's scale, at its left edge.
+fn axis(r: &mut Renderer, card: Rect, area: Rect, peak: f64, unit: &str) {
+    widgets::text(
+        r,
+        card.x + 26.,
+        area.y - 10.,
+        &format!("{peak:.0}"),
+        18.,
+        Weight::Regular,
+        MUTED,
+    );
+    widgets::text(
+        r,
+        card.x + 26.,
+        area.bottom() - 22.,
+        "0",
+        18.,
+        Weight::Regular,
+        MUTED,
+    );
+    widgets::text_right(
+        r,
+        card.right() - 26.,
+        card.y + 26.,
+        unit,
+        SMALL,
+        Weight::Regular,
+        FAINT,
+    );
+    for f in [0., 0.5, 1.] {
+        r.fill(
+            Rect::new(area.x, area.bottom() - area.h * f, area.w, 1.),
+            TRACK.alpha(0.6),
+        );
+    }
+}
+
+/// A line with a dot for each reading, scaled to `peak`.
+fn line(r: &mut Renderer, area: Rect, values: &[f64], peak: f64, color: Color, grow: f32) {
+    let frac: Vec<f64> = values.iter().map(|v| v / peak.max(1.)).collect();
+    // Few readings read better with dots; many make the line itself the picture.
+    stats::smooth_line(r, area, &frac, 8., color, grow, false, values.len() <= 14);
+}
+
+fn legend(r: &mut Renderer, card: Rect, items: &[(&str, Color)]) {
+    let mut x = card.x + 26.;
+    for (name, color) in items {
+        r.rounded(Rect::new(x, card.bottom() - 40., 18., 18.), 9., *color);
+        widgets::text(
+            r,
+            x + 28.,
+            card.bottom() - 46.,
+            name,
+            SMALL,
+            Weight::Regular,
+            MUTED,
+        );
+        x += 28. + r.measure(name, SMALL, Weight::Regular) + 30.;
     }
 }

@@ -228,7 +228,9 @@ impl SettingsScreen {
 const ACCOUNTS_ROW: usize = ServiceKind::ALL.len();
 const ROWS_TOP: f32 = 190.;
 const ROW_STEP: f32 = 104.;
-const PHONE_ROW: usize = ACCOUNTS_ROW + 1;
+/// Graph style and other looks.
+const APPEARANCE_ROW: usize = ACCOUNTS_ROW + 1;
+const PHONE_ROW: usize = APPEARANCE_ROW + 1;
 /// Beside the phone button: About BrewDash and the data-source credits.
 const ABOUT_ROW: usize = PHONE_ROW + 1;
 
@@ -265,7 +267,7 @@ impl Screen for SettingsScreen {
 
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
         match key {
-            Key::Up if self.focus == ABOUT_ROW => self.focus = ACCOUNTS_ROW,
+            Key::Up if self.focus == ABOUT_ROW => self.focus = APPEARANCE_ROW,
             Key::Up => self.focus = self.focus.saturating_sub(1),
             Key::Down => self.focus = (self.focus + 1).min(PHONE_ROW),
             Key::Right if self.focus == PHONE_ROW => self.focus = ABOUT_ROW,
@@ -274,6 +276,9 @@ impl Screen for SettingsScreen {
             Key::Ok if self.focus == PHONE_ROW => return Action::StartPhone,
             Key::Ok if self.focus == ABOUT_ROW => {
                 return Action::Push(Box::new(super::about::About));
+            }
+            Key::Ok if self.focus == APPEARANCE_ROW => {
+                return Action::Push(Box::new(super::appearance::Appearance::new(ctx.settings)));
             }
             Key::Ok if self.focus == ACCOUNTS_ROW => {
                 return Action::Push(Box::new(AccountsEdit::new(ctx.settings)));
@@ -302,13 +307,13 @@ impl Screen for SettingsScreen {
         let w = 1000.;
         // The list is longer than the screen: it scrolls to keep the focused row in view.
         let view = 1080. - ROWS_TOP - 30.;
-        let (start, end) = if self.focus <= ACCOUNTS_ROW {
+        let (start, end) = if self.focus <= APPEARANCE_ROW {
             (
                 self.focus as f32 * ROW_STEP,
                 (self.focus + 1) as f32 * ROW_STEP,
             )
         } else {
-            let below = (ACCOUNTS_ROW + 1) as f32 * ROW_STEP;
+            let below = (APPEARANCE_ROW + 1) as f32 * ROW_STEP;
             (below, below + 130.)
         };
         self.scroll.follow(start, end, view);
@@ -434,7 +439,44 @@ impl Screen for SettingsScreen {
             MUTED,
             w - 140.,
         );
-        let phone = Rect::new(x, accounts.bottom() + 24., 520., 72.);
+        let appearance = Rect::new(
+            x,
+            ROWS_TOP + APPEARANCE_ROW as f32 * ROW_STEP - shift,
+            w,
+            ROW_STEP - 14.,
+        );
+        crate::ui::hit(appearance, crate::ui::zone::CONTENT, APPEARANCE_ROW);
+        widgets::row(r, appearance, self.focus == APPEARANCE_ROW);
+        ctx.icons.draw(
+            r,
+            "pulse-outline",
+            Rect::new(appearance.x + 30., appearance.y + 23., 44., 44.),
+            TEXT,
+        );
+        widgets::text(
+            r,
+            appearance.x + 100.,
+            appearance.y + 8.,
+            "Appearance",
+            H2,
+            Weight::Semibold,
+            TEXT,
+        );
+        let style = match ctx.settings.graph_style {
+            crate::core::config::GraphStyle::Bars => "Bars",
+            crate::core::config::GraphStyle::Smooth => "Continuous",
+        };
+        widgets::fitted(
+            r,
+            appearance.x + 100.,
+            appearance.y + 50.,
+            &format!("Graph style · {style}"),
+            SMALL,
+            Weight::Regular,
+            MUTED,
+            w - 140.,
+        );
+        let phone = Rect::new(x, appearance.bottom() + 24., 520., 72.);
         crate::ui::hit(phone, crate::ui::zone::CONTENT, PHONE_ROW);
         widgets::button(
             r,

@@ -136,10 +136,39 @@ pub fn overlay_bars(
     let max = data.iter().map(|d| d.0).fold(1., f64::max) as f32;
     let slot = plot.w / data.len() as f32;
     r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    let smooth = graph_smooth() && data.len() > 1;
+    if smooth {
+        let frac = |pick: fn(&(f64, f64)) -> f64| -> Vec<f64> {
+            data.iter().map(|d| pick(d) / max as f64).collect()
+        };
+        smooth_line(
+            r,
+            plot,
+            &frac(|d| d.0),
+            slot / 2.,
+            colors.0,
+            grow,
+            true,
+            false,
+        );
+        smooth_line(
+            r,
+            plot,
+            &frac(|d| d.1),
+            slot / 2.,
+            colors.1,
+            grow,
+            true,
+            false,
+        );
+    }
     for (i, (all, part)) in data.iter().enumerate() {
         let x = plot.x + i as f32 * slot + slot * 0.18;
         let w = slot * 0.64;
         for (value, color) in [(*all, colors.0), (*part, colors.1)] {
+            if smooth {
+                break;
+            }
             let h = plot.h * value as f32 / max * grow;
             if h > 0.5 {
                 r.rounded(
@@ -175,9 +204,21 @@ pub fn grouped_bars(
     let slot = plot.w / len as f32;
     let each = slot * 0.8 / series.len() as f32;
     r.fill(Rect::new(plot.x, plot.bottom(), plot.w, 1.), TRACK);
+    let smooth = graph_smooth() && len > 1;
+    if smooth {
+        for (color, values) in series {
+            let frac: Vec<f64> = (0..len)
+                .map(|i| values.get(i).copied().unwrap_or(0.) / max as f64)
+                .collect();
+            smooth_line(r, plot, &frac, slot / 2., *color, grow, true, false);
+        }
+    }
     for i in 0..len {
         let x = plot.x + i as f32 * slot + slot * 0.1;
         for (n, (color, values)) in series.iter().enumerate() {
+            if smooth {
+                break;
+            }
             let h = plot.h * values.get(i).copied().unwrap_or(0.) as f32 / max * grow;
             if h > 0.5 {
                 r.rounded(
@@ -201,6 +242,11 @@ pub fn area_chart(r: &mut Renderer, area: Rect, values: &[f64], max: Option<f64>
         return;
     }
     let max = max.unwrap_or_else(|| values.iter().copied().fold(1., f64::max)) as f32;
+    if graph_smooth() && values.len() > 1 {
+        let frac: Vec<f64> = values.iter().map(|v| v / max.max(1.) as f64).collect();
+        smooth_line(r, area, &frac, 0., color, 1., true, false);
+        return;
+    }
     let slot = area.w / values.len().max(2) as f32;
     let start = area.right() - slot * values.len() as f32;
     for (i, v) in values.iter().enumerate() {
@@ -213,6 +259,129 @@ pub fn area_chart(r: &mut Renderer, area: Rect, values: &[f64], max: Option<f64>
                 h,
             ),
             color.alpha(0.75),
+        );
+    }
+}
+
+/// Points of a smooth curve through `pts` (x ascending), one about every `step` pixels. The curve
+/// never goes above or below the points around it, so a flat stretch stays flat.
+pub fn smooth_points(pts: &[(f32, f32)], step: f32) -> Vec<(f32, f32)> {
+    if pts.len() < 2 {
+        return pts.to_vec();
+    }
+    let n = pts.len();
+    let slope = |i: usize| -> f32 {
+        if i == 0 || i == n - 1 {
+            return 0.;
+        }
+        let (a, b, c) = (pts[i - 1], pts[i], pts[i + 1]);
+        // A peak or a dip keeps a flat tangent, which stops the curve from overshooting.
+        if (b.1 - a.1) * (c.1 - b.1) <= 0. {
+            return 0.;
+        }
+        (c.1 - a.1) / (c.0 - a.0).max(0.001)
+    };
+    let mut out = Vec::new();
+    for i in 0..n - 1 {
+        let (p0, p1) = (pts[i], pts[i + 1]);
+        let width = (p1.0 - p0.0).max(0.001);
+        let (m0, m1) = (slope(i) * width, slope(i + 1) * width);
+        let steps = (width / step).ceil().max(1.) as usize;
+        for k in 0..steps {
+            let t = k as f32 / steps as f32;
+            let (t2, t3) = (t * t, t * t * t);
+            let y = (2. * t3 - 3. * t2 + 1.) * p0.1
+                + (t3 - 2. * t2 + t) * m0
+                + (-2. * t3 + 3. * t2) * p1.1
+                + (t3 - t2) * m1;
+            out.push((p0.0 + t * width, y));
+        }
+    }
+    out.push(pts[n - 1]);
+    out
+}
+
+/// A continuous line with a soft fill under it. `values` are fractions (0 to 1) of the height;
+/// the first sits `inset` pixels from the left edge of `area` and the last the same from the
+/// right. `dots` marks every value.
+#[allow(clippy::too_many_arguments)]
+pub fn smooth_line(
+    r: &mut Renderer,
+    area: Rect,
+    values: &[f64],
+    inset: f32,
+    color: Color,
+    grow: f32,
+    fill: bool,
+    dots: bool,
+) {
+    if values.len() < 2 {
+        return;
+    }
+    let step = (area.w - 2. * inset) / (values.len() - 1) as f32;
+    let pts: Vec<(f32, f32)> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let h = area.h * (*v as f32).clamp(0., 1.) * grow.clamp(0., 1.);
+            (area.x + inset + i as f32 * step, area.bottom() - h)
+        })
+        .collect();
+    let curve = smooth_points(&pts, 2.);
+    for pair in curve.windows(2) {
+        let ((x, y), (_, next)) = (pair[0], pair[1]);
+        if fill {
+            // Columns snap to whole pixels and meet exactly, so the fill has no seams.
+            let (left, right) = (x.round(), pair[1].0.round());
+            let top = y.min(area.bottom());
+            if right > left {
+                r.gradient(
+                    Rect::new(left, top, right - left, area.bottom() - top),
+                    0.,
+                    color.alpha(0.26),
+                    color.alpha(0.02),
+                );
+            }
+        }
+        let (a, b) = (y.min(next), y.max(next));
+        r.fill(Rect::new(x, a - 1.5, 2., b - a + 3.), color);
+    }
+    if dots {
+        for (x, y) in &pts {
+            r.rounded(Rect::new(x - 5., y - 5., 10., 10.), 5., color);
+        }
+    }
+}
+
+/// A ring split into coloured parts (`parts` are fractions that add up to at most 1), starting
+/// at the top and going clockwise. The unfilled rest shows the track.
+pub fn donut(
+    r: &mut Renderer,
+    centre: (f32, f32),
+    radius: f32,
+    thick: f32,
+    parts: &[(f64, Color)],
+) {
+    let steps = ((radius * std::f32::consts::TAU) / 2.5).ceil().max(60.) as usize;
+    let mut edges = Vec::new();
+    let mut total = 0.;
+    for (fraction, color) in parts {
+        total += fraction.max(0.);
+        edges.push((total.min(1.), *color));
+    }
+    let mid = radius - thick / 2.;
+    for k in 0..steps {
+        let f = (k as f64 + 0.5) / steps as f64;
+        let color = edges
+            .iter()
+            .find(|(end, _)| f < *end)
+            .map_or(TRACK, |(_, c)| *c);
+        let a = f as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (centre.0 + mid * a.cos(), centre.1 + mid * a.sin());
+        r.rounded(
+            Rect::new(x - thick / 2., y - thick / 2., thick, thick),
+            thick / 2.,
+            color,
         );
     }
 }
@@ -265,7 +434,30 @@ pub fn gauge_row_sized(
 
 #[cfg(test)]
 mod tests {
-    use super::grow;
+    use super::{grow, smooth_points};
+
+    #[test]
+    fn smooth_curves_stay_between_their_points() {
+        let pts = [
+            (0., 100.),
+            (50., 20.),
+            (100., 20.),
+            (150., 90.),
+            (200., 10.),
+        ];
+        let curve = smooth_points(&pts, 2.);
+        assert!(curve.len() > 50);
+        assert!(curve.windows(2).all(|w| w[0].0 < w[1].0), "left to right");
+        assert!(curve.iter().all(|(_, y)| (10. ..=100.).contains(y)));
+        // The flat stretch between the two equal points stays level.
+        assert!(
+            curve
+                .iter()
+                .filter(|(x, _)| (50. ..=100.).contains(x))
+                .all(|(_, y)| (*y - 20.).abs() < 6.)
+        );
+        assert_eq!(curve.last(), Some(&(200., 10.)));
+    }
 
     #[test]
     fn charts_grow_in_with_easing() {

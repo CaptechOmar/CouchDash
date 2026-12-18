@@ -4,6 +4,9 @@ use crate::core::config::ServiceKind;
 use crate::domain::qbittorrent::{self, Phase};
 use crate::domain::{adguard, dashdot, myspeed};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
+use crate::ui::theme::{
+    DASH_CPU as CPU, DASH_GREEN as GREEN, DASH_MEMORY as MEMORY, DASH_YELLOW as YELLOW,
+};
 use crate::ui::{Ctx, format, jobs::Loader, theme::*, widgets};
 use std::collections::VecDeque;
 
@@ -40,11 +43,6 @@ struct Sample {
     down: f64,
     up: f64,
 }
-
-const CPU: Color = Color::rgb(0x52d7ff);
-const MEMORY: Color = Color::rgb(0xff5260);
-const YELLOW: Color = Color::rgb(0xffd745);
-const GREEN: Color = Color::rgb(0x49e37a);
 
 /// A rounded box with a title, the current readings, and a history of thin bars, newest on the
 /// right. `series` are fractions of the full height; several series sit side by side.
@@ -109,6 +107,17 @@ fn history_box(
     r.fill(Rect::new(area.x, area.bottom(), area.w, 1.), TRACK);
     let slot = SLOT * series.len().max(1) as f32;
     let fit = (area.w / slot) as usize;
+    if graph_smooth() {
+        for (color, values) in series {
+            let shown = &values[values.len().saturating_sub(fit)..];
+            if shown.len() > 1 {
+                let w = slot * (shown.len() - 1) as f32;
+                let line = Rect::new(area.right() - w, area.y, w, area.h);
+                stats::smooth_line(r, line, shown, 0., *color, 1., true, false);
+            }
+        }
+        return;
+    }
     for (n, (color, values)) in series.iter().enumerate() {
         let shown = &values[values.len().saturating_sub(fit)..];
         let start = area.right() - slot * shown.len() as f32;

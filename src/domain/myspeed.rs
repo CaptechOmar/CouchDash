@@ -10,7 +10,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const NAME: &str = "MySpeed";
 /// How many results to read (newest first).
-const HISTORY: usize = 48;
+const HISTORY: usize = 200;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Test {
@@ -23,6 +23,8 @@ pub struct Test {
     pub upload: f64,
     /// "auto" or "custom" (started by hand).
     pub kind: String,
+    /// Seconds the test took.
+    pub duration: f64,
     /// Unix time the test finished.
     pub at: i64,
     /// Set when the test failed.
@@ -47,7 +49,63 @@ pub struct Averages {
     pub count: usize,
 }
 
+/// Lowest, highest and mean of a series.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Range {
+    pub min: f64,
+    pub max: f64,
+    pub avg: f64,
+}
+
+impl Range {
+    fn of(values: impl Iterator<Item = f64>) -> Self {
+        let v: Vec<f64> = values.collect();
+        if v.is_empty() {
+            return Self::default();
+        }
+        Self {
+            min: v.iter().copied().fold(f64::MAX, f64::min),
+            max: v.iter().copied().fold(0., f64::max),
+            avg: v.iter().sum::<f64>() / v.len() as f64,
+        }
+    }
+}
+
+/// The tests since some moment, counted the way the MySpeed overview does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Summary {
+    pub total: usize,
+    pub failed: usize,
+    /// Tests started by hand.
+    pub manual: usize,
+    /// Mean seconds a finished test took.
+    pub duration: f64,
+    pub download: Range,
+    pub upload: Range,
+    pub ping: Range,
+}
+
 impl Overview {
+    /// Counts and ranges of the tests that finished at or after unix time `since`.
+    pub fn summary(&self, since: i64) -> Summary {
+        let all: Vec<&Test> = self.tests.iter().filter(|t| t.at >= since).collect();
+        let ok = || all.iter().filter(|t| t.error.is_empty());
+        let finished = ok().count();
+        Summary {
+            total: all.len(),
+            failed: all.len() - finished,
+            manual: all.iter().filter(|t| t.kind == "custom").count(),
+            duration: if finished == 0 {
+                0.
+            } else {
+                ok().map(|t| t.duration).sum::<f64>() / finished as f64
+            },
+            download: Range::of(ok().map(|t| t.download)),
+            upload: Range::of(ok().map(|t| t.upload)),
+            ping: Range::of(ok().map(|t| t.ping)),
+        }
+    }
+
     /// The newest test that finished without an error.
     pub fn latest(&self) -> Option<&Test> {
         self.tests.iter().find(|t| t.error.is_empty())
@@ -117,6 +175,7 @@ fn parse(v: &Value) -> Test {
         jitter: f(v, "jitter"),
         download: f(v, "download"),
         upload: f(v, "upload"),
+        duration: f(v, "time"),
         kind: s(v, "type"),
         at: OffsetDateTime::parse(&s(v, "created"), &Rfc3339)
             .map(OffsetDateTime::unix_timestamp)
@@ -183,12 +242,12 @@ mod tests {
             )
             .on(
                 Method::Get,
-                "/api/speedtests?limit=48",
+                "/api/speedtests?limit=200",
                 200,
                 r#"[
-                  {"id":3,"ping":12,"jitter":1.5,"download":0,"upload":0,"type":"auto","created":"2026-12-16T08:00:00.000Z","error":"Timeout"},
-                  {"id":2,"ping":10,"jitter":1.0,"download":200.5,"upload":50.25,"type":"custom","created":"2026-12-16T07:00:00.000Z"},
-                  {"id":1,"ping":20,"jitter":2.0,"download":100,"upload":30,"type":"auto","created":"2026-12-16T06:00:00.000Z"}
+                  {"id":3,"ping":12,"jitter":1.5,"download":0,"upload":0,"time":0,"type":"auto","created":"2026-12-16T08:00:00.000Z","error":"Timeout"},
+                  {"id":2,"ping":10,"jitter":1.0,"download":200.5,"upload":50.25,"time":30,"type":"custom","created":"2026-12-16T07:00:00.000Z"},
+                  {"id":1,"ping":20,"jitter":2.0,"download":100,"upload":30,"time":10,"type":"auto","created":"2026-12-16T06:00:00.000Z"}
                 ]"#,
             )
     }
@@ -210,6 +269,21 @@ mod tests {
         assert!((a.download - 150.25).abs() < 1e-9);
         assert_eq!(a.best_download, 200.5);
         assert_eq!(a.ping, 15.);
+    }
+
+    #[test]
+    fn summary_counts_the_window() {
+        let o = overview(&fake(), &config()).unwrap();
+        let all = o.summary(0);
+        assert_eq!((all.total, all.failed, all.manual), (3, 1, 1));
+        assert_eq!(all.duration, 20.);
+        assert_eq!(all.download.min, 100.);
+        assert_eq!(all.download.max, 200.5);
+        assert_eq!(all.upload.avg, 40.125);
+        // Only the newest test is inside this window, and it failed.
+        let recent = o.summary(1_797_408_000);
+        assert_eq!((recent.total, recent.failed), (1, 1));
+        assert_eq!(recent.download, Range::default());
     }
 
     #[test]
