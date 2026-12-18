@@ -42,14 +42,14 @@ impl Section {
         Self::Dashboard,
         Self::Calendar,
         Self::Sabnzbd,
+        Self::Dashdot,
+        Self::Adguard,
+        Self::Myspeed,
         Self::Qbittorrent,
         Self::Radarr,
         Self::Sonarr,
         Self::Seerr,
         Self::Pihole,
-        Self::Adguard,
-        Self::Myspeed,
-        Self::Dashdot,
         Self::Sites,
         Self::Settings,
     ];
@@ -649,10 +649,10 @@ fn draw_rail(
     let edge = if floating { FLOAT_PAD } else { 0. };
     if floating {
         let panel = Rect::new(edge, edge, width - 2. * edge, 1080. - 2. * edge);
-        r.rounded(panel, 36., PANEL_HI);
+        r.rounded(panel, 28., PANEL_HI);
         r.rounded(
             Rect::new(panel.x + 1.5, panel.y + 1.5, panel.w - 3., panel.h - 3.),
-            34.5,
+            26.5,
             RAIL,
         );
     } else {
@@ -673,9 +673,11 @@ fn draw_rail(
         );
     }
     let (step, size) = rail_metrics(items.len());
+    // A little more room at the sides of the entries when the floating menu is open.
+    let side = if floating { 26. } else { 20. };
     let (row_x, row_w) = (
-        lerp((RAIL_W - size) / 2., 20.),
-        lerp(size, RAIL_OPEN_W - 40.),
+        lerp((RAIL_W - size) / 2., side),
+        lerp(size, RAIL_OPEN_W - 2. * side),
     );
     let icon = lerp(size / 2., (size * 0.55).round());
     if let Some(i) = items.iter().position(|s| *s == section) {
@@ -711,7 +713,7 @@ fn draw_rail(
             r,
             s.icon(),
             Rect::new(
-                lerp((RAIL_W - size / 2.) / 2., 40.),
+                lerp((RAIL_W - size / 2.) / 2., side + 20.),
                 y + (size - icon) / 2.,
                 icon,
                 icon,
@@ -721,7 +723,7 @@ fn draw_rail(
         if fade > 0. {
             widgets::text(
                 r,
-                100.,
+                side + 80.,
                 y + (size - BODY) / 2. - 4.,
                 s.label(),
                 BODY,
@@ -755,7 +757,7 @@ mod tests {
             Some(12),
             "Back from a section focuses the rail"
         );
-        for _ in 0..6 {
+        for _ in 0..3 {
             app.key(Key::Up);
         }
         app.key(Key::Ok);
@@ -792,7 +794,7 @@ mod tests {
         assert!(app.pointer(50., 350.));
         assert_eq!(app.current().1, Some(4));
         app.click(50., 350.);
-        assert_eq!(app.current(), (Section::Radarr, None));
+        assert_eq!(app.current(), (Section::Adguard, None));
         assert!(!app.pointer(1000., 10.), "nothing under the pointer");
     }
 

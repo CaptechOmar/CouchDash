@@ -64,11 +64,11 @@ shot sabnzbd-servers "back,down,down,ok,right,right,down"
 shot radarr-history "back,down,down,down,ok,down,ok,right,right,right,ok"
 shot dashboard-add-movie "down,down,down,down,down,down,down,ok" 520
 shot dashboard-add-series "down,down,down,down,down,down,down,down,ok" 520
-shotx qbittorrent "back,down,down,down,ok" 420
-shotx qbittorrent-menu "back,down,down,down,ok,down,down,down,ok" 420
-shotx adguard "back,down,down,down,down,down,down,down,down,ok" 420
-shotx myspeed "back,down,down,down,down,down,down,down,down,down,ok" 420
-shotx dashdot "back,down,down,down,down,down,down,down,down,down,down,ok" 600
+shotx qbittorrent "back,down,down,down,down,down,down,ok" 420
+shotx qbittorrent-menu "back,down,down,down,down,down,down,ok,down,down,down,ok" 420
+shotx adguard "back,down,down,down,down,ok" 420
+shotx myspeed "back,down,down,down,down,down,ok" 420
+shotx dashdot "back,down,down,down,ok" 600
 shotx rail-all "back,down,down" 120
 shotx settings-all "back,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down" 1100
 shotx dashboard-services "down,down,down,down,down" 420
