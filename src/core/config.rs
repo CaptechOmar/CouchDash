@@ -300,6 +300,61 @@ pub enum GraphStyle {
     Smooth,
 }
 
+/// How the side menu looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarStyle {
+    /// A strip that reaches the edges of the screen.
+    #[default]
+    Docked,
+    /// A rounded panel that floats inside the screen edges.
+    Floating,
+}
+
+/// How far back the MySpeed page looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeedRange {
+    #[default]
+    Day,
+    TwoDays,
+    Week,
+    Month,
+}
+
+impl SpeedRange {
+    pub const ALL: [Self; 4] = [Self::Day, Self::TwoDays, Self::Week, Self::Month];
+
+    pub fn hours(self) -> i64 {
+        match self {
+            Self::Day => 24,
+            Self::TwoDays => 48,
+            Self::Week => 7 * 24,
+            Self::Month => 30 * 24,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Day => "24 hours",
+            Self::TwoDays => "2 days",
+            Self::Week => "7 days",
+            Self::Month => "30 days",
+        }
+    }
+
+    /// The next range, wrapping around.
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|r| *r == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+
+    /// Long ranges are drawn as one average per day instead of every test.
+    pub fn daily(self) -> bool {
+        matches!(self, Self::Week | Self::Month)
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -329,6 +384,10 @@ pub struct Settings {
     pub dashboard_hidden: Vec<String>,
     /// Bars or continuous lines for the graphs.
     pub graph_style: GraphStyle,
+    /// Docked or floating side menu.
+    pub sidebar_style: SidebarStyle,
+    /// How far back the MySpeed page looks.
+    pub myspeed_range: SpeedRange,
 }
 
 impl std::fmt::Debug for Settings {
@@ -352,6 +411,8 @@ impl std::fmt::Debug for Settings {
             .field("dashboard_order", &self.dashboard_order)
             .field("dashboard_hidden", &self.dashboard_hidden)
             .field("graph_style", &self.graph_style)
+            .field("sidebar_style", &self.sidebar_style)
+            .field("myspeed_range", &self.myspeed_range)
             .finish()
     }
 }

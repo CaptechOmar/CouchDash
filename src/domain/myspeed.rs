@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const NAME: &str = "MySpeed";
-/// How many results to read (newest first).
-const HISTORY: usize = 200;
+/// Most results to read (newest first). MySpeed answers only the last 24 hours unless asked for
+/// more with `hours`.
+const HISTORY: usize = 5000;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Test {
@@ -184,12 +185,12 @@ fn parse(v: &Value) -> Test {
     }
 }
 
-pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
+pub fn overview(t: &dyn Transport, c: &ServiceConfig, hours: i64) -> ApiResult<Overview> {
     let tests = call(
         t,
         c,
         Method::Get,
-        &format!("/api/speedtests?limit={HISTORY}"),
+        &format!("/api/speedtests?hours={hours}&limit={HISTORY}"),
         None,
     )?;
     // Older versions lack the status call; the history alone is still useful.
@@ -242,7 +243,7 @@ mod tests {
             )
             .on(
                 Method::Get,
-                "/api/speedtests?limit=200",
+                "/api/speedtests?hours=24&limit=5000",
                 200,
                 r#"[
                   {"id":3,"ping":12,"jitter":1.5,"download":0,"upload":0,"time":0,"type":"auto","created":"2026-12-16T08:00:00.000Z","error":"Timeout"},
@@ -254,7 +255,7 @@ mod tests {
 
     #[test]
     fn reads_history_and_status() {
-        let o = overview(&fake(), &config()).unwrap();
+        let o = overview(&fake(), &config(), 24).unwrap();
         assert!(o.paused && !o.running);
         assert_eq!(o.tests.len(), 3);
         assert_eq!(o.tests[1].kind, "custom");
@@ -264,7 +265,7 @@ mod tests {
 
     #[test]
     fn averages_ignore_failed_tests() {
-        let a = overview(&fake(), &config()).unwrap().averages();
+        let a = overview(&fake(), &config(), 24).unwrap().averages();
         assert_eq!(a.count, 2);
         assert!((a.download - 150.25).abs() < 1e-9);
         assert_eq!(a.best_download, 200.5);
@@ -273,7 +274,7 @@ mod tests {
 
     #[test]
     fn summary_counts_the_window() {
-        let o = overview(&fake(), &config()).unwrap();
+        let o = overview(&fake(), &config(), 24).unwrap();
         let all = o.summary(0);
         assert_eq!((all.total, all.failed, all.manual), (3, 1, 1));
         assert_eq!(all.duration, 20.);

@@ -51,6 +51,7 @@ fn history_box(
     rect: Rect,
     title: &str,
     readouts: &[(String, Color)],
+    right: Option<(String, Color)>,
     series: &[(Color, Vec<f64>)],
 ) {
     r.rounded(rect, 20., PANEL_HI.alpha(0.6));
@@ -76,7 +77,7 @@ fn history_box(
                 rect.w - 32.,
             );
         }
-        [(first, a), (second, b)] => {
+        [(first, a), (second, b)] if right.is_none() => {
             widgets::fitted(
                 r,
                 rect.x + 16.,
@@ -102,6 +103,17 @@ fn history_box(
             );
         }
         _ => {}
+    }
+    if let Some((text, color)) = right {
+        widgets::text_right(
+            r,
+            rect.right() - 16.,
+            rect.y + 46.,
+            &text,
+            SMALL,
+            Weight::Semibold,
+            color,
+        );
     }
     let area = Rect::new(rect.x + 16., rect.y + 88., rect.w - 32., rect.h - 88. - 16.);
     r.fill(Rect::new(area.x, area.bottom(), area.w, 1.), TRACK);
@@ -231,7 +243,7 @@ impl Services {
                 }
                 ServiceKind::Myspeed if self.myspeed.due(jobs, now, 60.) => {
                     self.myspeed
-                        .request(jobs, now, move |t| myspeed::overview(t, &c));
+                        .request(jobs, now, move |t| myspeed::overview(t, &c, 24));
                 }
                 ServiceKind::Dashdot if self.dashdot.due(jobs, now, 5.) => {
                     self.dashdot.request(jobs, now, move |t| {
@@ -302,6 +314,9 @@ impl Services {
                 None => "Loading…".into(),
             },
             ServiceKind::Dashdot => match &self.dashdot.data {
+                Some((info, _)) if !info.os.is_empty() && info.uptime > 0 => {
+                    format!("{} · up {}", info.os, uptime(info.uptime))
+                }
                 Some((info, _)) if !info.os.is_empty() => info.os.clone(),
                 Some(_) => "Server load".into(),
                 None => "Loading…".into(),
@@ -401,20 +416,19 @@ impl Services {
                     rect.bottom() - body - 20.,
                 );
                 let gap = 16.;
-                let (storage_w, side_w) = (500., 230.);
-                // What is left goes to the three history boxes: CPU, memory, and network (wider,
-                // as it holds two series).
-                let boxes = (area.w - storage_w - side_w - gap * 5.).max(300.);
-                let unit = boxes / 3.6;
+                // Four boxes of the same width: CPU, memory, network and storage.
+                let unit = (area.w - gap * 3.) / 4.;
                 let history = |f: fn(&Sample) -> f64, scale: f64| -> Vec<f64> {
                     self.samples.iter().map(|s| f(s) / scale).collect()
                 };
                 let cpu = Rect::new(area.x, area.y, unit, area.h);
+                let temp = load.temp.map(|t| (format!("{t:.0}°C"), ORANGE));
                 history_box(
                     r,
                     cpu,
                     "CPU",
                     &[(pct(load.cpu), CPU)],
+                    temp,
                     &[(CPU, history(|s| s.cpu, 1.))],
                 );
                 let memory = Rect::new(cpu.right() + gap, area.y, unit, area.h);
@@ -423,6 +437,7 @@ impl Services {
                     memory,
                     "Memory",
                     &[(pct(ram), MEMORY)],
+                    None,
                     &[(MEMORY, history(|s| s.ram, 1.))],
                 );
                 // The network bars are measured against the busiest reading remembered, so they
@@ -434,7 +449,7 @@ impl Services {
                     .chain(load.down)
                     .chain(load.up)
                     .fold(NET_FLOOR, f64::max);
-                let network = Rect::new(memory.right() + gap, area.y, unit * 1.6, area.h);
+                let network = Rect::new(memory.right() + gap, area.y, unit, area.h);
                 history_box(
                     r,
                     network,
@@ -443,67 +458,33 @@ impl Services {
                         (format!("↓ {}", rate(load.down)), GREEN),
                         (format!("↑ {}", rate(load.up)), YELLOW),
                     ],
+                    None,
                     &[
                         (GREEN, history(|s| s.down, peak)),
                         (YELLOW, history(|s| s.up, peak)),
                     ],
                 );
-                // Temperature and uptime, one above the other.
-                let side_x = area.right() - side_w;
-                let half_h = (area.h - gap) / 2.;
-                for (n, (label, value, color)) in [
-                    (
-                        "Temperature",
-                        load.temp.map_or("-".into(), |t| format!("{t:.0}°C")),
-                        ORANGE,
-                    ),
-                    ("Uptime", uptime(info.uptime), TEXT),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let b = Rect::new(side_x, area.y + n as f32 * (half_h + gap), side_w, half_h);
-                    r.rounded(b, 20., PANEL_HI.alpha(0.6));
-                    widgets::text(
-                        r,
-                        b.x + 20.,
-                        b.y + 14.,
-                        label,
-                        SMALL,
-                        Weight::Regular,
-                        MUTED,
-                    );
-                    widgets::fitted(
-                        r,
-                        b.x + 20.,
-                        b.y + 48.,
-                        &value,
-                        H2,
-                        Weight::Semibold,
-                        color,
-                        side_w - 40.,
-                    );
-                }
-                // Storage, each drive on its own line, snug between the boxes and the side cards.
-                let storage = Rect::new(network.right() + gap * 2., area.y, storage_w, area.h);
+                // Storage, each drive on its own line.
+                let storage = Rect::new(network.right() + gap, area.y, unit, area.h);
+                r.rounded(storage, 20., PANEL_HI.alpha(0.6));
                 widgets::text(
                     r,
-                    storage.x,
-                    storage.y + 10.,
+                    storage.x + 16.,
+                    storage.y + 12.,
                     "Storage",
                     SMALL,
                     Weight::Regular,
                     MUTED,
                 );
-                for (n, d) in info.drives.iter().take(4).enumerate() {
+                for (n, d) in info.drives.iter().take(5).enumerate() {
                     let used = load.drives.get(n).copied();
                     let fraction = used.and_then(|u| percent(u, d.size)).unwrap_or(0.);
                     stats::gauge_row_sized(
                         r,
-                        storage.x,
+                        storage.x + 16.,
                         storage.y + 52. + n as f32 * 42.,
-                        storage.w,
-                        (210., 56.),
+                        storage.w - 32.,
+                        (150., 56.),
                         &d.name,
                         fraction / 100.,
                         &used.map_or("-".into(), |_| format!("{fraction:.0}%")),
@@ -513,7 +494,7 @@ impl Services {
                 if info.drives.is_empty() {
                     widgets::text(
                         r,
-                        storage.x,
+                        storage.x + 16.,
                         storage.y + 52.,
                         "No drive information",
                         SMALL,

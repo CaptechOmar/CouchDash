@@ -565,8 +565,9 @@ impl App {
         super::theme::set_graph_smooth(
             ctx.settings.graph_style == crate::core::config::GraphStyle::Smooth,
         );
+        let floating = ctx.settings.sidebar_style == crate::core::config::SidebarStyle::Floating;
         if !stack.is_empty() {
-            draw_rail(r, &ctx, &items, section, at, open);
+            draw_rail(r, &ctx, &items, section, at, open, floating);
         }
         // Only the top screen keeps pointer targets, so each draw starts a fresh list.
         if first.is_none()
@@ -576,7 +577,7 @@ impl App {
             screen.draw(r, &mut ctx);
         }
         if stack.is_empty() {
-            draw_rail(r, &ctx, &items, section, at, open);
+            draw_rail(r, &ctx, &items, section, at, open, floating);
         }
         for screen in &mut stack[first.unwrap_or(0)..] {
             super::clear_hits();
@@ -630,9 +631,33 @@ const RAIL_STEP: f32 = 93.;
 
 /// The side menu. `open` is 0 for the narrow icon strip and 1 for the wide one with labels; in
 /// between, the strip is growing or shrinking and the labels fade in.
-fn draw_rail(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, at: f32, open: f32) {
+/// Gap between the floating menu and the screen edge.
+const FLOAT_PAD: f32 = 14.;
+
+fn draw_rail(
+    r: &mut Renderer,
+    ctx: &Ctx,
+    items: &[Section],
+    section: Section,
+    at: f32,
+    open: f32,
+    floating: bool,
+) {
     let lerp = |closed: f32, wide: f32| closed + (wide - closed) * open;
-    r.fill(Rect::new(0., 0., lerp(RAIL_W, RAIL_OPEN_W), 1080.), RAIL);
+    let width = lerp(RAIL_W, RAIL_OPEN_W);
+    // The floating menu is a rounded panel inside the screen edges, with a thin outline.
+    let edge = if floating { FLOAT_PAD } else { 0. };
+    if floating {
+        let panel = Rect::new(edge, edge, width - 2. * edge, 1080. - 2. * edge);
+        r.rounded(panel, 36., PANEL_HI);
+        r.rounded(
+            Rect::new(panel.x + 1.5, panel.y + 1.5, panel.w - 3., panel.h - 3.),
+            34.5,
+            RAIL,
+        );
+    } else {
+        r.fill(Rect::new(0., 0., width, 1080.), RAIL);
+    }
     ctx.icons
         .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
     let fade = ((open - 0.4) / 0.6).clamp(0., 1.);
@@ -656,7 +681,11 @@ fn draw_rail(r: &mut Renderer, ctx: &Ctx, items: &[Section], section: Section, a
     if let Some(i) = items.iter().position(|s| *s == section) {
         let y = RAIL_START + i as f32 * step;
         r.rounded(Rect::new(row_x, y, row_w, size), size * 0.28, PANEL_HI);
-        r.rounded(Rect::new(0., y + size * 0.22, 5., size * 0.56), 2.5, ACCENT);
+        r.rounded(
+            Rect::new(edge + 2., y + size * 0.22, 5., size * 0.56),
+            2.5,
+            ACCENT,
+        );
     }
     // The white highlight glides between entries while the menu has focus.
     if open > 0.001 {

@@ -470,7 +470,13 @@ impl Screen for SettingsScreen {
             r,
             appearance.x + 100.,
             appearance.y + 50.,
-            &format!("Graph style · {style}"),
+            &format!(
+                "Graph style · {style} · Sidebar · {}",
+                match ctx.settings.sidebar_style {
+                    crate::core::config::SidebarStyle::Docked => "Docked",
+                    crate::core::config::SidebarStyle::Floating => "Floating",
+                }
+            ),
             SMALL,
             Weight::Regular,
             MUTED,

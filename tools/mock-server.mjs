@@ -439,7 +439,8 @@ function myspeed(url, method) {
   if (p === '/api/info/version') return { local: '1.0.9', remote: '1.0.9' };
   if (p === '/api/speedtests/status') return { paused: false, running: false };
   if (p === '/api/speedtests' && method === 'GET') {
-    return Array.from({ length: 84 }, (_, i) => ({
+    const hours = Number(url.searchParams.get('hours') || 24);
+    return Array.from({ length: hours }, (_, i) => ({
       id: 100 - i,
       ping: 11 + (i % 4),
       jitter: 1.2,
@@ -448,7 +449,7 @@ function myspeed(url, method) {
       time: 8 + (i % 5) * 3,
       type: i % 29 === 3 ? 'custom' : 'auto',
       ...(i === 6 ? { error: 'Timeout', download: 0, upload: 0 } : {}),
-      created: new Date(Date.now() - i * 2 * 3600e3).toISOString(),
+      created: new Date(Date.now() - (i * 3600e3 + 600e3)).toISOString(),
     }));
   }
   if (method === 'POST') return { message: 'ok' };

@@ -3,7 +3,7 @@
 use super::common::{not_set_up, not_set_up_key};
 use super::radarr::action_row;
 use super::stats;
-use crate::core::config::ServiceKind;
+use crate::core::config::{ServiceKind, SpeedRange};
 use crate::domain::myspeed::{self, Overview};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
@@ -23,10 +23,12 @@ pub struct Myspeed {
     data: Loader<Overview>,
     button: usize,
     shown_at: Option<f64>,
+    /// The range the loaded data was asked for.
+    loaded_range: Option<SpeedRange>,
 }
 
 impl Myspeed {
-    fn buttons(&self) -> Vec<(&'static str, String)> {
+    fn buttons(&self, range: SpeedRange) -> Vec<(&'static str, String)> {
         let paused = self.data.data.as_ref().is_some_and(|o| o.paused);
         vec![
             ("speedometer-outline", "Run a test now".into()),
@@ -35,6 +37,7 @@ impl Myspeed {
             } else {
                 ("pause", "Pause schedule".into())
             },
+            ("time-outline", format!("Last {}", range.label())),
         ]
     }
 }
@@ -50,10 +53,17 @@ impl Screen for Myspeed {
         } else {
             30.
         };
-        if ctx.configured(KIND) && self.data.due(ctx.jobs, ctx.time, every) {
+        let range = ctx.settings.myspeed_range;
+        let changed = self.loaded_range != Some(range);
+        if ctx.configured(KIND)
+            && !self.data.loading()
+            && (changed || self.data.due(ctx.jobs, ctx.time, every))
+        {
             let c = ctx.config(KIND).clone();
-            self.data
-                .request(ctx.jobs, ctx.time, move |t| myspeed::overview(t, &c));
+            self.loaded_range = Some(range);
+            self.data.request(ctx.jobs, ctx.time, move |t| {
+                myspeed::overview(t, &c, range.hours())
+            });
         }
     }
 
@@ -72,7 +82,7 @@ impl Screen for Myspeed {
         if !ctx.configured(KIND) {
             return not_set_up_key(key);
         }
-        let count = self.buttons().len();
+        let count = self.buttons(ctx.settings.myspeed_range).len();
         match key {
             Key::Left if self.button == 0 => return Action::FocusRail,
             Key::Left => self.button -= 1,
@@ -82,6 +92,11 @@ impl Screen for Myspeed {
                 let c = ctx.config(KIND).clone();
                 let paused = self.data.data.as_ref().is_some_and(|o| o.paused);
                 match (self.button, paused) {
+                    (2, _) => {
+                        let mut settings = ctx.settings.clone();
+                        settings.myspeed_range = settings.myspeed_range.next();
+                        return Action::SaveSettings(Box::new(settings));
+                    }
                     (0, _) => ctx
                         .jobs
                         .action("Speed test started", move |t| myspeed::run_test(t, &c)),
@@ -137,11 +152,13 @@ impl Screen for Myspeed {
             );
         }
 
-        let buttons = self.buttons();
+        let range = ctx.settings.myspeed_range;
+        let buttons = self.buttons(range);
         self.button = self.button.min(buttons.len() - 1);
         action_row(r, ctx, 130., &buttons, self.button);
 
-        let week = o.summary(format::now().unix_timestamp() - 7 * 86_400);
+        let since = format::now().unix_timestamp() - range.hours() * 3600;
+        let week = o.summary(since);
         let x = content().x;
         let w = content().w;
         let gap = 18.;
@@ -149,7 +166,11 @@ impl Screen for Myspeed {
         // Row 1: the week at a glance and the last test.
         let top = 226.;
         let overview = Rect::new(x, top, w * 0.58 - gap / 2., 200.);
-        let at = panel(r, overview, "Test overview of the last 7 days");
+        let at = panel(
+            r,
+            overview,
+            &format!("Test overview of the last {}", range.label()),
+        );
         let lines = [
             ("Total tests", week.total.to_string()),
             ("Failed tests", week.failed.to_string()),
@@ -221,12 +242,12 @@ impl Screen for Myspeed {
             .tests
             .iter()
             .rev()
-            .filter(|t| t.error.is_empty() && t.at >= format::now().unix_timestamp() - 7 * 86_400)
+            .filter(|t| t.error.is_empty() && t.at >= since)
             .collect();
         let grow = stats::grow(self.shown_at.unwrap_or(ctx.time), ctx.time);
         let at = panel(r, boxes[1], "Speed");
-        let down: Vec<f64> = ok.iter().map(|t| t.download).collect();
-        let up: Vec<f64> = ok.iter().map(|t| t.upload).collect();
+        let down = series(&ok, range.daily(), |t| t.download);
+        let up = series(&ok, range.daily(), |t| t.upload);
         let peak = down.iter().chain(&up).copied().fold(1., f64::max);
         let area = Rect::new(
             boxes[1].x + 70.,
@@ -258,7 +279,7 @@ impl Screen for Myspeed {
             .map(|i| Rect::new(x + i as f32 * (quarter + gap), top, quarter, height))
             .collect();
         let at = panel(r, boxes[0], "Test duration");
-        let secs: Vec<f64> = ok.iter().map(|t| t.duration).collect();
+        let secs = series(&ok, range.daily(), |t| t.duration);
         let peak = secs.iter().copied().fold(1., f64::max);
         let area = Rect::new(
             boxes[0].x + 70.,
@@ -270,7 +291,7 @@ impl Screen for Myspeed {
         line(r, area, &secs, peak, DASH_CPU, grow);
 
         let at = panel(r, boxes[1], "Ping");
-        let ping: Vec<f64> = ok.iter().map(|t| t.ping).collect();
+        let ping = series(&ok, range.daily(), |t| t.ping);
         let peak = ping.iter().copied().fold(1., f64::max);
         let area = Rect::new(
             boxes[1].x + 70.,
@@ -405,5 +426,52 @@ fn legend(r: &mut Renderer, card: Rect, items: &[(&str, Color)]) {
             MUTED,
         );
         x += 28. + r.measure(name, SMALL, Weight::Regular) + 30.;
+    }
+}
+
+/// One value per test, or for long ranges one average per day (oldest first in, oldest first out).
+fn series(tests: &[&myspeed::Test], daily: bool, pick: fn(&myspeed::Test) -> f64) -> Vec<f64> {
+    if !daily {
+        return tests.iter().map(|t| pick(t)).collect();
+    }
+    let offset = i64::from(format::local_offset().whole_seconds());
+    let mut days: Vec<(i64, f64, usize)> = Vec::new();
+    for t in tests {
+        let day = (t.at + offset).div_euclid(86_400);
+        match days.last_mut() {
+            Some(d) if d.0 == day => {
+                d.1 += pick(t);
+                d.2 += 1;
+            }
+            _ => days.push((day, pick(t), 1)),
+        }
+    }
+    days.iter().map(|d| d.1 / d.2 as f64).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test(at: i64, download: f64) -> myspeed::Test {
+        myspeed::Test {
+            at,
+            download,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn long_ranges_average_each_day() {
+        let day = 86_400;
+        let base = 20_000 * day + 12 * 3600;
+        let tests = [
+            test(base, 100.),
+            test(base + 60, 300.),
+            test(base + day, 50.),
+        ];
+        let refs: Vec<&myspeed::Test> = tests.iter().collect();
+        assert_eq!(series(&refs, true, |t| t.download), vec![200., 50.]);
+        assert_eq!(series(&refs, false, |t| t.download), vec![100., 300., 50.]);
     }
 }

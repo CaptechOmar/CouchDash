@@ -1,6 +1,6 @@
 //! Appearance: how graphs are drawn, as thin bars or as continuous lines.
 use super::stats;
-use crate::core::config::{GraphStyle, Settings};
+use crate::core::config::{GraphStyle, Settings, SidebarStyle};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{Action, Ctx, Hit, Key, Screen, theme::*, widgets, zone};
 
@@ -19,112 +19,128 @@ const SAMPLE: [f64; 24] = [
     0.44, 0.52, 0.6, 0.7, 0.78, 0.7, 0.6, 0.66,
 ];
 
+const SIDEBARS: [(SidebarStyle, &str, &str); 2] = [
+    (
+        SidebarStyle::Docked,
+        "Docked",
+        "A strip that reaches the screen edges",
+    ),
+    (
+        SidebarStyle::Floating,
+        "Floating",
+        "A rounded panel that floats, and grows when focused",
+    ),
+];
+
 pub struct Appearance {
-    focus: usize,
-    style: GraphStyle,
+    /// 0: graph style, 1: sidebar.
+    row: usize,
+    graph: usize,
+    sidebar: usize,
+    settings: Settings,
 }
 
 impl Appearance {
     pub fn new(settings: &Settings) -> Self {
-        let style = settings.graph_style;
         Self {
-            focus: STYLES.iter().position(|s| s.0 == style).unwrap_or(0),
-            style,
+            row: 0,
+            graph: STYLES
+                .iter()
+                .position(|s| s.0 == settings.graph_style)
+                .unwrap_or(0),
+            sidebar: SIDEBARS
+                .iter()
+                .position(|s| s.0 == settings.sidebar_style)
+                .unwrap_or(0),
+            settings: settings.clone(),
         }
     }
 
-    fn apply(&mut self, ctx: &Ctx) -> Action {
-        self.style = STYLES[self.focus].0;
-        let mut settings = ctx.settings.clone();
-        settings.graph_style = self.style;
-        Action::SaveSettings(Box::new(settings))
+    fn column(&mut self) -> &mut usize {
+        if self.row == 0 {
+            &mut self.graph
+        } else {
+            &mut self.sidebar
+        }
+    }
+
+    /// Applies the focused card and returns the action that saves it.
+    fn apply(&mut self) -> Action {
+        if self.row == 0 {
+            self.settings.graph_style = STYLES[self.graph].0;
+        } else {
+            self.settings.sidebar_style = SIDEBARS[self.sidebar].0;
+        }
+        Action::SaveSettings(Box::new(self.settings.clone()))
     }
 }
 
-fn card(x: f32, i: usize, w: f32) -> Rect {
-    Rect::new(x + i as f32 * (w + 24.), 250., w, 520.)
+fn card(x: f32, row: usize, i: usize, w: f32) -> Rect {
+    Rect::new(x + i as f32 * (w + 24.), 226. + row as f32 * 380., w, 330.)
 }
 
 impl Screen for Appearance {
     fn point(&mut self, hit: Hit, _ctx: &mut Ctx) -> bool {
         if hit.zone == zone::CONTENT {
-            self.focus = hit.index.min(STYLES.len() - 1);
+            self.row = (hit.index / 10).min(1);
+            *self.column() = (hit.index % 10).min(1);
             return true;
         }
         false
     }
 
-    fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
+    fn key(&mut self, key: Key, _ctx: &mut Ctx) -> Action {
         match key {
-            Key::Left if self.focus > 0 => self.focus -= 1,
-            Key::Right => self.focus = (self.focus + 1).min(STYLES.len() - 1),
+            Key::Up => self.row = self.row.saturating_sub(1),
+            Key::Down => self.row = (self.row + 1).min(1),
+            Key::Left if *self.column() > 0 => *self.column() -= 1,
+            Key::Right => *self.column() = (*self.column() + 1).min(1),
             Key::Back | Key::Left => return Action::Pop,
-            Key::Ok => return self.apply(ctx),
+            Key::Ok => return self.apply(),
             _ => {}
         }
         Action::None
     }
 
-    fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
+    fn draw(&mut self, r: &mut Renderer, _ctx: &mut Ctx) {
         let x = content().x;
         widgets::heading(r, x, TOP, "Appearance");
         widgets::text(
             r,
             x,
             TOP + 86.,
-            "Graph style for AdGuard, MySpeed, dashdot, SABnzbd and Pi-hole.",
+            "Choose with the arrows, OK to apply, Back to return.",
             BODY,
             Weight::Regular,
             MUTED,
         );
         let w = ((content().w.min(1200.) - 24.) / 2.).floor();
-        for (i, (style, name, note)) in STYLES.iter().enumerate() {
-            let rect = card(x, i, w);
-            crate::ui::hit(rect, zone::CONTENT, i);
-            if self.focus == i {
-                r.rounded(
-                    Rect::new(rect.x - 5., rect.y - 5., rect.w + 10., rect.h + 10.),
-                    RADIUS + 5.,
-                    TEXT,
-                );
-            }
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+        for (row, heading) in ["Graph style", "Sidebar"].iter().enumerate() {
             widgets::text(
                 r,
-                rect.x + 30.,
-                rect.y + 24.,
-                name,
-                H2,
-                Weight::Semibold,
-                TEXT,
-            );
-            widgets::fitted(
-                r,
-                rect.x + 30.,
-                rect.y + 72.,
-                note,
+                x,
+                card(x, row, 0, w).y - 38.,
+                heading,
                 SMALL,
-                Weight::Regular,
+                Weight::Semibold,
                 MUTED,
-                w - 60.,
             );
-            if *style == self.style {
-                let label = "In use";
-                let tw = r.measure(label, SMALL, Weight::Semibold) + 40.;
-                let pill = Rect::new(rect.right() - 30. - tw, rect.y + 28., tw, 44.);
-                r.rounded(pill, 22., ACCENT.alpha(0.18));
-                widgets::text(
-                    r,
-                    pill.x + 20.,
-                    pill.y + 8.,
-                    label,
-                    SMALL,
-                    Weight::Semibold,
-                    ACCENT,
-                );
-            }
+        }
+        for (i, (style, name, note)) in STYLES.iter().enumerate() {
+            let rect = card(x, 0, i, w);
+            let in_use = *style == self.settings.graph_style;
+            frame(
+                r,
+                rect,
+                name,
+                note,
+                in_use,
+                self.row == 0 && self.graph == i,
+                0,
+                i,
+            );
             // The preview draws with the style of this card, whatever is set right now.
-            let area = Rect::new(rect.x + 30., rect.y + 150., rect.w - 60., 300.);
+            let area = Rect::new(rect.x + 30., rect.y + 130., rect.w - 60., 170.);
             let before = graph_smooth();
             set_graph_smooth(*style == GraphStyle::Smooth);
             stats::area_chart(r, area, &SAMPLE, Some(1.), DASH_CPU);
@@ -132,15 +148,117 @@ impl Screen for Appearance {
             stats::area_chart(r, area, &other, Some(1.), DASH_MEMORY);
             set_graph_smooth(before);
         }
-        let _ = ctx;
+        for (i, (style, name, note)) in SIDEBARS.iter().enumerate() {
+            let rect = card(x, 1, i, w);
+            let in_use = *style == self.settings.sidebar_style;
+            frame(
+                r,
+                rect,
+                name,
+                note,
+                in_use,
+                self.row == 1 && self.sidebar == i,
+                1,
+                i,
+            );
+            // A tiny screen with the menu on its left.
+            let screen = Rect::new(rect.x + 30., rect.y + 130., rect.w - 60., 170.);
+            r.rounded(screen, 12., BG);
+            let panel = if *style == SidebarStyle::Floating {
+                Rect::new(screen.x + 8., screen.y + 8., 34., screen.h - 16.)
+            } else {
+                Rect::new(screen.x, screen.y, 42., screen.h)
+            };
+            let radius = if *style == SidebarStyle::Floating {
+                12.
+            } else {
+                0.
+            };
+            r.rounded(panel, radius, RAIL.mix(TEXT, 0.12));
+            for n in 0..5 {
+                r.rounded(
+                    Rect::new(panel.x + 9., panel.y + 14. + n as f32 * 28., 16., 16.),
+                    5.,
+                    if n == 1 { ACCENT } else { MUTED },
+                );
+            }
+            let body = Rect::new(
+                screen.x + 62.,
+                screen.y + 14.,
+                screen.w - 76.,
+                screen.h - 28.,
+            );
+            r.rounded(Rect::new(body.x, body.y, body.w, 56.), 8., PANEL_HI);
+            let half = (body.w - 10.) / 2.;
+            for k in 0..2 {
+                r.rounded(
+                    Rect::new(
+                        body.x + k as f32 * (half + 10.),
+                        body.y + 68.,
+                        half,
+                        body.h - 68.,
+                    ),
+                    8.,
+                    PANEL_HI,
+                );
+            }
+        }
+    }
+}
+
+/// The card around one option: focus ring, name, note and the "In use" tag.
+#[allow(clippy::too_many_arguments)]
+fn frame(
+    r: &mut Renderer,
+    rect: Rect,
+    name: &str,
+    note: &str,
+    in_use: bool,
+    focused: bool,
+    row: usize,
+    i: usize,
+) {
+    crate::ui::hit(rect, zone::CONTENT, row * 10 + i);
+    if focused {
+        r.rounded(
+            Rect::new(rect.x - 5., rect.y - 5., rect.w + 10., rect.h + 10.),
+            RADIUS + 5.,
+            TEXT,
+        );
+    }
+    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+    widgets::text(
+        r,
+        rect.x + 30.,
+        rect.y + 22.,
+        name,
+        H2,
+        Weight::Semibold,
+        TEXT,
+    );
+    widgets::fitted(
+        r,
+        rect.x + 30.,
+        rect.y + 68.,
+        note,
+        SMALL,
+        Weight::Regular,
+        MUTED,
+        rect.w - 60.,
+    );
+    if in_use {
+        let label = "In use";
+        let tw = r.measure(label, SMALL, Weight::Semibold) + 40.;
+        let pill = Rect::new(rect.right() - 30. - tw, rect.y + 24., tw, 44.);
+        r.rounded(pill, 22., ACCENT.alpha(0.18));
         widgets::text(
             r,
-            x,
-            810.,
-            "Left and Right to choose, OK to apply, Back to return.",
+            pill.x + 20.,
+            pill.y + 8.,
+            label,
             SMALL,
-            Weight::Regular,
-            FAINT,
+            Weight::Semibold,
+            ACCENT,
         );
     }
 }
@@ -152,9 +270,11 @@ mod tests {
     #[test]
     fn starts_on_the_style_in_use() {
         let mut settings = Settings::default();
-        assert_eq!(Appearance::new(&settings).focus, 0);
+        assert_eq!(Appearance::new(&settings).graph, 0);
         settings.graph_style = GraphStyle::Smooth;
-        assert_eq!(Appearance::new(&settings).focus, 1);
+        settings.sidebar_style = SidebarStyle::Floating;
+        let screen = Appearance::new(&settings);
+        assert_eq!((screen.graph, screen.sidebar), (1, 1));
     }
 
     #[test]
@@ -169,5 +289,6 @@ mod tests {
         assert_eq!(back.graph_style, GraphStyle::Smooth);
         let old: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(old.graph_style, GraphStyle::Bars, "old files keep bars");
+        assert_eq!(old.sidebar_style, SidebarStyle::Docked);
     }
 }
