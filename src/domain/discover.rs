@@ -20,6 +20,9 @@ pub struct Title {
     pub certification: String,
     /// Wide TMDB art for the featured card.
     pub backdrop: Option<String>,
+    /// Seerr's availability/request status (0 when unknown): 2 requested, 3 processing, 4 partly
+    /// available, 5 available.
+    pub status: i64,
 }
 
 /// Desktop previews point these at the mock servers (`BREWDASH_TMDB_URL`, `BREWDASH_TRAKT_URL`).
@@ -110,6 +113,7 @@ fn tmdb_title(v: &Value, kind: MediaType) -> Title {
         rating: v.get("vote_average").and_then(Value::as_f64).unwrap_or(0.),
         certification: String::new(),
         backdrop: super::seerr::backdrop_url(&s(v, "backdrop_path")),
+        status: 0,
     }
 }
 
@@ -242,6 +246,7 @@ pub fn trakt_anticipated(
                 rating: m.get("rating").and_then(Value::as_f64).unwrap_or(0.),
                 certification: String::new(),
                 backdrop: None,
+                status: 0,
             }
         })
         .collect())
@@ -372,6 +377,7 @@ pub fn tvmaze_tonight(t: &dyn Transport, country: &str, date: &str) -> ApiResult
                     .unwrap_or(0.),
                 certification: String::new(),
                 backdrop: None,
+                status: 0,
             })
         })
         .collect())
@@ -451,6 +457,7 @@ pub fn anilist(
                     rating: m.get("averageScore").and_then(Value::as_f64).unwrap_or(0.) / 10.,
                     certification: String::new(),
                     backdrop: None,
+                    status: 0,
                 }
             })
             .collect(),

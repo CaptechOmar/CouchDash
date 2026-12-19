@@ -154,6 +154,7 @@ fn from_media(m: Media) -> Title {
         rating: m.rating,
         certification: String::new(),
         backdrop: m.backdrop,
+        status: m.status,
     }
 }
 
@@ -180,6 +181,12 @@ impl Online {
     }
 
     /// The titles of a row, without those already in Radarr or Sonarr (or available in Seerr).
+    /// A row's titles with none left out, for the Popular strip: a title that was requested
+    /// is in Radarr or Sonarr by now, and still belongs there.
+    pub fn all_titles(&self, row: Row) -> Vec<&Title> {
+        self.lists[Self::index(row)].data.iter().flatten().collect()
+    }
+
     pub fn titles(&self, row: Row) -> Vec<&Title> {
         let movies: HashSet<i64> = self
             .library
@@ -361,7 +368,7 @@ pub fn open_title(ctx: &Ctx, t: &Title) -> Action {
                 year: t.year.clone(),
                 overview: t.overview.clone(),
                 poster: t.poster.clone(),
-                status: 0,
+                status: t.status,
                 rating: t.rating,
                 certification: t.certification.clone(),
                 backdrop: t.backdrop.clone(),

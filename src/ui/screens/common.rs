@@ -34,6 +34,25 @@ pub fn arr_poster(ctx: &mut Ctx, app: Arr, id: i64) -> Option<Texture> {
     })
 }
 
+/// A tiny blurred copy of a TMDB image, for page backgrounds.
+pub fn soft_art(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
+    let url = url?.to_owned();
+    let proxy = ctx
+        .configured(ServiceKind::Seerr)
+        .then(|| ctx.config(ServiceKind::Seerr).clone());
+    let key = format!(
+        "soft:{}",
+        crate::ui::images::tmdb_path(&url).unwrap_or_else(|| url.clone())
+    );
+    ctx.images.get_soft(ctx.jobs, &key, || {
+        Some(if url.starts_with("https://image.tmdb.org/") {
+            Source::Tmdb(url, proxy)
+        } else {
+            Source::Public(url)
+        })
+    })
+}
+
 /// A TMDB poster (Seerr, lookup results), through Seerr's image proxy when it has one.
 pub fn public_poster(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
     let url = url?.to_owned();

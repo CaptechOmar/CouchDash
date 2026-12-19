@@ -139,11 +139,11 @@ const seerrMedia = (i, type) => ({
   name: type === 'tv' ? seriesTitles[i % seriesTitles.length] : undefined,
   releaseDate: '2026-05-01',
   firstAirDate: '2025-09-12',
-  overview: 'Invented for previews.',
+  overview: 'Invented for previews. A longer description follows so the featured card has several lines to show: one night, one crew, and a plan that never survives the first hour of the journey.',
   posterPath: `/mock-${i}.png`,
   backdropPath: `/mock-${i}.png`,
   voteAverage: 7.1,
-  mediaInfo: i % 3 === 0 ? { status: 5 } : undefined,
+  mediaInfo: i % 3 === 0 ? { status: i === 0 ? 3 : 5 } : undefined,
 });
 
 function arrRoutes(app, url) {
@@ -387,6 +387,9 @@ function seerr(url) {
   const proxied = url.pathname.match(/^\/imageproxy\/tmdb\/t\/p\/(\w+)\/mock-(\d+)\.png$/);
   if (proxied) return poster(Number(proxied[2]) + 80, proxied[1] === 'w780');
   if (p === '/auth/me') return { id: 1, displayName: 'Admin' };
+  if (p === '/discover/watchlist') return { page: 1, totalPages: 1, results: [{ tmdbId: 9001, mediaType: 'tv' }] };
+  const rated = p.match(/^\/(movie\/\d+\/ratingscombined|tv\/\d+\/ratings)$/);
+  if (rated) return { rt: { criticsScore: 94 }, criticsScore: 94 };
   if (p.startsWith('/discover')) {
     const type = p.includes('/tv') ? 'tv' : p.includes('movies') ? 'movie' : null;
     return { results: Array.from({ length: 12 }, (_, i) => seerrMedia(i + (p.includes('upcoming') ? 5 : 0), type || (i % 2 ? 'tv' : 'movie'))) };
@@ -395,7 +398,7 @@ function seerr(url) {
   const detail = p.match(/^\/(movie|tv)\/(\d+)$/);
   if (detail) {
     const m = seerrMedia(Number(detail[2]) - 9000, detail[1]);
-    return { ...m, id: Number(detail[2]), genres: [{ name: 'Drama' }], runtime: 104, tagline: 'Invented for previews.', externalIds: { tvdbId: 5000 + (Number(detail[2]) % 8) }, releases: { results: [{ iso_3166_1: 'GB', release_dates: [{ certification: '12A', type: 3 }] }, { iso_3166_1: 'US', release_dates: [{ certification: 'PG-13', type: 3 }] }] }, contentRatings: { results: [{ iso_3166_1: 'GB', rating: '15' }, { iso_3166_1: 'US', rating: 'TV-MA' }] }, seasons: detail[1] === 'tv' ? [0, 1, 2, 3].map((n) => ({ seasonNumber: n, name: n ? `Season ${n}` : 'Specials', episodeCount: 8 })) : undefined };
+    return { ...m, id: Number(detail[2]), mediaInfo: Number(detail[2]) === 9000 ? { status: 3, requests: [{ status: 2, requestedBy: { displayName: 'Sam' } }, { status: 2, requestedBy: { displayName: 'Alex' } }, { status: 2, requestedBy: { displayName: 'Robin' } }] } : m.mediaInfo, genres: [{ name: 'Sci-Fi' }, { name: 'Drama' }], runtime: 166, episodeRunTime: [48], tagline: 'Invented for previews.', externalIds: { tvdbId: 5000 + (Number(detail[2]) % 8) }, releases: { results: [{ iso_3166_1: 'GB', release_dates: [{ certification: '12A', type: 3 }] }, { iso_3166_1: 'US', release_dates: [{ certification: 'PG-13', type: 3 }] }] }, contentRatings: { results: [{ iso_3166_1: 'GB', rating: '15' }, { iso_3166_1: 'US', rating: 'TV-MA' }] }, seasons: detail[1] === 'tv' ? [0, 1, 2, 3].map((n) => ({ seasonNumber: n, name: n ? `Season ${n}` : 'Specials', episodeCount: 8 })) : undefined };
   }
   if (p === '/request') {
     return {

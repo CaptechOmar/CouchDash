@@ -157,6 +157,8 @@ pub struct Dashboard {
     focus: usize,
     columns: [usize; SLOTS],
     row_scroll: [Scroll; SLOTS],
+    /// The Popular strip's own state: buttons, loaders, auto-scroll, background.
+    pop: popular::State,
     scroll: Scroll,
     queue: Loader<Queue>,
     stats: Loader<ServerStats>,
@@ -290,7 +292,7 @@ impl Dashboard {
     fn popular(&self) -> Vec<(&Title, &'static str)> {
         let lists: Vec<Vec<&Title>> = popular::SOURCES
             .iter()
-            .map(|row| self.online.titles(*row))
+            .map(|row| self.online.all_titles(*row))
             .collect();
         popular::merge(&lists)
     }
@@ -477,7 +479,7 @@ fn card_height(card: Card) -> f32 {
         Card::Service(ServiceKind::Dashdot) => 350.,
         Card::Service(_) => 330.,
         Card::Quick => 236.,
-        Card::Popular => 400.,
+        Card::Popular => 534.,
         Card::Airing
         | Card::Recent
         | Card::Requests
@@ -735,7 +737,12 @@ impl Screen for Dashboard {
             return false;
         }
         self.focus = (hit.zone - rows) as usize;
-        self.columns[self.focus.min(SLOTS - 1)] = hit.index;
+        if hit.index >= popular::BUTTON_HIT {
+            self.columns[self.focus.min(SLOTS - 1)] = 0;
+            self.pop.button = hit.index - popular::BUTTON_HIT;
+        } else {
+            self.columns[self.focus.min(SLOTS - 1)] = hit.index;
+        }
         true
     }
 
@@ -769,6 +776,14 @@ impl Screen for Dashboard {
         }
         wanted.dedup();
         self.online.update(ctx, &wanted);
+        if let Some(slot) = self.cards(ctx).iter().position(|c| *c == Card::Popular) {
+            let strip = self.popular();
+            let (hero, len) = (strip.first().map(|(t, _)| (*t).clone()), strip.len());
+            let slot = slot.min(SLOTS - 1);
+            let mut column = self.columns[slot];
+            self.pop.update(ctx, hero.as_ref(), len, &mut column);
+            self.columns[slot] = column;
+        }
         let services: Vec<ServiceKind> = self
             .cards(ctx)
             .into_iter()
@@ -846,6 +861,10 @@ impl Screen for Dashboard {
         self.focus = self.focus.min(cards.len() - 1);
         let card = cards[self.focus];
         let len = self.row_len(ctx, card);
+        if card == Card::Popular {
+            self.pop.touch(ctx.time);
+        }
+        let seerr_on = ctx.configured(ServiceKind::Seerr);
         let column = &mut self.columns[self.focus.min(SLOTS - 1)];
         *column = (*column).min(len.saturating_sub(1));
         match key {
@@ -875,6 +894,15 @@ impl Screen for Dashboard {
                 if pair_move(&cards, self.focus, key == Key::Right).is_some() =>
             {
                 self.focus = pair_move(&cards, self.focus, key == Key::Right).unwrap_or(self.focus);
+            }
+            // On the featured title, left and right first move between its two buttons.
+            Key::Right
+                if card == Card::Popular && *column == 0 && seerr_on && self.pop.button == 0 =>
+            {
+                self.pop.button = 1;
+            }
+            Key::Left if card == Card::Popular && *column == 0 && self.pop.button == 1 => {
+                self.pop.button = 0;
             }
             Key::Left if len > 0 && *column > 0 => *column -= 1,
             Key::Right if len > 0 && *column + 1 < len => *column += 1,
@@ -948,8 +976,15 @@ impl Screen for Dashboard {
                         Some(t) => open_title(ctx, t),
                         None => Action::None,
                     },
-                    Card::Popular => match self.popular().get(index) {
-                        Some((t, _)) => open_title(ctx, t),
+                    Card::Popular => match self.popular().get(index).map(|(t, _)| (*t).clone()) {
+                        Some(t) => {
+                            let pressed = if index == 0 {
+                                self.pop.press(ctx, &t)
+                            } else {
+                                None
+                            };
+                            pressed.unwrap_or_else(|| open_title(ctx, &t))
+                        }
                         None => Action::None,
                     },
                     Card::Service(kind) => Action::Go(match kind {
@@ -999,6 +1034,14 @@ impl Screen for Dashboard {
         self.scroll.step();
         let mut ring_target: Option<(Rect, f32)> = None;
 
+        // The page takes the blurred art of the title the Popular strip is on.
+        if let Some(slot) = cards.iter().position(|c| *c == Card::Popular) {
+            let url = self
+                .popular()
+                .get(self.columns[slot.min(SLOTS - 1)])
+                .and_then(|(t, _)| popular::backdrop_of(t).map(str::to_owned));
+            self.pop.background(r, ctx, url.as_deref());
+        }
         widgets::heading(r, content().x, TOP - self.scroll.offset, "Dashboard");
         let now = format::now();
         let clock = format!(
@@ -1113,6 +1156,7 @@ impl Screen for Dashboard {
                 Card::Popular => {
                     let slot = i.min(SLOTS - 1);
                     let mut scroll = std::mem::take(&mut self.row_scroll[slot]);
+                    let mut pop = std::mem::take(&mut self.pop);
                     let (ring, empty) = {
                         let items = self.popular();
                         if items.is_empty() {
@@ -1126,12 +1170,14 @@ impl Screen for Dashboard {
                                 column,
                                 focused,
                                 &mut scroll,
+                                &mut pop,
                                 crate::ui::zone::ROWS + i as u16,
                             );
                             (ring, false)
                         }
                     };
                     self.row_scroll[slot] = scroll;
+                    self.pop = pop;
                     if empty {
                         widgets::text(r, rect.x, rect.y, "Popular", H2, Weight::Semibold, TEXT);
                         let at = Rect::new(rect.x, rect.y + 62., rect.w, 200.);

@@ -47,7 +47,7 @@ impl Default for Images {
     }
 }
 
-fn decode(bytes: &[u8], max_width: u32) -> Result<Decoded, String> {
+fn decode(bytes: &[u8], max_width: u32, soften: bool) -> Result<Decoded, String> {
     let image = match decode_jpeg(bytes) {
         Some(image) => image,
         None => image::load_from_memory(bytes).map_err(|e| e.to_string())?,
@@ -62,6 +62,8 @@ fn decode(bytes: &[u8], max_width: u32) -> Result<Decoded, String> {
     } else {
         image
     };
+    // A few dozen pixels blurred a little; drawn large, the texture filter does the rest.
+    let image = if soften { image.blur(1.2) } else { image };
     let rgba = image.to_rgba8();
     Ok(Decoded {
         width: rgba.width(),
@@ -111,6 +113,27 @@ impl Images {
         key: &str,
         source: impl FnOnce() -> Option<Source>,
     ) -> Option<Texture> {
+        self.get_sized(jobs, key, false, source)
+    }
+
+    /// A tiny, blurred copy of an image for page backgrounds. Keep `key` different from the
+    /// sharp image's.
+    pub fn get_soft(
+        &mut self,
+        jobs: &mut Jobs,
+        key: &str,
+        source: impl FnOnce() -> Option<Source>,
+    ) -> Option<Texture> {
+        self.get_sized(jobs, key, true, source)
+    }
+
+    fn get_sized(
+        &mut self,
+        jobs: &mut Jobs,
+        key: &str,
+        soft: bool,
+        source: impl FnOnce() -> Option<Source>,
+    ) -> Option<Texture> {
         if let Some((slot, used)) = self.slots.get_mut(key) {
             *used = self.frame;
             return match slot {
@@ -119,14 +142,19 @@ impl Images {
             };
         }
         let source = source()?;
-        let width = self.max_width;
+        // Backdrops are wide and drawn large; posters are small.
+        let width = match &source {
+            _ if soft => 48,
+            Source::Tmdb(url, _) if url.contains("/w780/") => 780,
+            _ => self.max_width,
+        };
         let ticket = jobs.spawn_image(move |t| {
             let bytes = match source {
                 Source::Service(config, path) => get_bytes(t, &config, &path, KeyAuth::Header)?,
                 Source::Tmdb(url, proxy) => tmdb(t, &url, proxy.as_ref())?,
                 Source::Public(url) => t.fetch_public(&url).map_err(|e| e.to_string())?,
             };
-            decode(&bytes, width)
+            decode(&bytes, width, soft)
         });
         self.slots
             .insert(key.to_owned(), (Slot::Loading(ticket), self.frame));

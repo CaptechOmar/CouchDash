@@ -266,6 +266,106 @@ pub fn request(
     send(t, c, Method::Post, "/request", Some(&body)).map(|_| ())
 }
 
+/// What the dashboard's featured card shows beyond what the lists carry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeroInfo {
+    pub kind: MediaType,
+    pub tmdb: i64,
+    pub genres: Vec<String>,
+    /// Minutes: the film, or one episode (0 when unknown).
+    pub runtime: i64,
+    /// Rotten Tomatoes critics score, when Seerr could get one.
+    pub rotten: Option<i64>,
+    /// Availability: 2 requested, 3 processing, 4 partly available, 5 available.
+    pub status: i64,
+    /// Each request on the title: (status as in [`Request`], who asked).
+    pub requests: Vec<(i64, String)>,
+}
+
+pub fn hero_info(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb: i64,
+) -> ApiResult<HeroInfo> {
+    let json = get(t, c, &format!("/{}/{tmdb}", kind.key()))?;
+    let runtime = match kind {
+        MediaType::Movie => i(&json, "runtime"),
+        MediaType::Tv => json
+            .get("episodeRunTime")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+    };
+    let ratings = match kind {
+        MediaType::Movie => format!("/movie/{tmdb}/ratingscombined"),
+        MediaType::Tv => format!("/tv/{tmdb}/ratings"),
+    };
+    let rotten = get(t, c, &ratings).ok().and_then(|r| {
+        r.pointer("/rt/criticsScore")
+            .or_else(|| r.get("criticsScore"))
+            .and_then(Value::as_i64)
+    });
+    Ok(HeroInfo {
+        kind,
+        tmdb,
+        genres: list(json.get("genres").unwrap_or(&Value::Null))
+            .iter()
+            .map(|g| s(g, "name"))
+            .collect(),
+        runtime,
+        rotten,
+        status: json
+            .pointer("/mediaInfo/status")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        requests: list(json.pointer("/mediaInfo/requests").unwrap_or(&Value::Null))
+            .iter()
+            .map(|r| {
+                let who = r
+                    .pointer("/requestedBy/displayName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                (i(r, "status"), who)
+            })
+            .collect(),
+    })
+}
+
+/// The signed-in user's Seerr watchlist (the first few pages).
+pub fn watchlist(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Vec<(MediaType, i64)>> {
+    let mut out = Vec::new();
+    for page in 1..=5 {
+        let json = get(t, c, &format!("/discover/watchlist?page={page}"))?;
+        for v in list(json.get("results").unwrap_or(&Value::Null)) {
+            if let Some(kind) = MediaType::parse(&s(v, "mediaType")) {
+                out.push((kind, i(v, "tmdbId")));
+            }
+        }
+        if page >= i(&json, "totalPages") {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+pub fn watchlist_add(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb: i64,
+    title: &str,
+) -> ApiResult<()> {
+    let body = json!({ "tmdbId": tmdb, "mediaType": kind.key(), "title": title });
+    send(t, c, Method::Post, "/watchlist", Some(&body)).map(|_| ())
+}
+
+pub fn watchlist_remove(t: &dyn Transport, c: &ServiceConfig, tmdb: i64) -> ApiResult<()> {
+    send(t, c, Method::Delete, &format!("/watchlist/{tmdb}"), None).map(|_| ())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
     Pending,
@@ -497,6 +597,50 @@ mod tests {
             .unwrap();
         assert_eq!(body["seasons"], "all");
         request(&fake, &config(), MediaType::Movie, 2, &[1]).unwrap();
+    }
+
+    #[test]
+    fn hero_info_reads_genres_runtime_score_and_requests() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v1/movie/9/ratingscombined",
+                200,
+                r#"{"rt":{"criticsScore":94}}"#,
+            )
+            .on(
+                Method::Get,
+                "/api/v1/movie/9",
+                200,
+                r#"{"id":9,"title":"A","runtime":166,"genres":[{"name":"Sci-Fi"},{"name":"Drama"}],
+                "mediaInfo":{"status":3,"requests":[{"status":2,"requestedBy":{"displayName":"Sam"}}]}}"#,
+            );
+        let info = hero_info(&fake, &config(), MediaType::Movie, 9).unwrap();
+        assert_eq!(info.genres, ["Sci-Fi", "Drama"]);
+        assert_eq!((info.runtime, info.rotten, info.status), (166, Some(94), 3));
+        assert_eq!(info.requests, [(2, "Sam".to_owned())]);
+    }
+
+    #[test]
+    fn the_watchlist_pages_and_changes() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v1/discover/watchlist?page=1",
+                200,
+                r#"{"totalPages":1,"results":[{"tmdbId":5,"mediaType":"tv"},{"tmdbId":6,"mediaType":"movie"}]}"#,
+            )
+            .on(Method::Post, "/api/v1/watchlist", 201, "{}")
+            .on(Method::Delete, "/api/v1/watchlist/5", 204, "");
+        let list = watchlist(&fake, &config()).unwrap();
+        assert_eq!(list, [(MediaType::Tv, 5), (MediaType::Movie, 6)]);
+        watchlist_add(&fake, &config(), MediaType::Movie, 7, "Film").unwrap();
+        let body = fake
+            .called(Method::Post, "/api/v1/watchlist")
+            .unwrap()
+            .unwrap();
+        assert_eq!(body["tmdbId"], 7);
+        watchlist_remove(&fake, &config(), 5).unwrap();
     }
 
     #[test]
