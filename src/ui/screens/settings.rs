@@ -225,17 +225,76 @@ impl SettingsScreen {
     }
 }
 
-const ACCOUNTS_ROW: usize = ServiceKind::ALL.len();
+/// The services in the Settings list: those switched on.
+fn listed(ctx: &Ctx) -> Vec<ServiceKind> {
+    ServiceKind::ALL
+        .iter()
+        .filter(|k| ctx.settings.get(**k).enabled)
+        .copied()
+        .collect()
+}
+
+/// The services waiting under More services: every one that is switched off.
+fn waiting(ctx: &Ctx) -> Vec<ServiceKind> {
+    ServiceKind::ALL
+        .iter()
+        .filter(|k| !ctx.settings.get(**k).enabled)
+        .copied()
+        .collect()
+}
+
+fn kind_icon(kind: ServiceKind) -> &'static str {
+    match kind {
+        ServiceKind::Sabnzbd => "cloud-download-outline",
+        ServiceKind::Radarr => "film-outline",
+        ServiceKind::Sonarr => "tv-outline",
+        ServiceKind::Seerr => "sparkles-outline",
+        ServiceKind::Pihole => "shield-checkmark-outline",
+        ServiceKind::Adguard => "shield-outline",
+        ServiceKind::Myspeed => "speedometer-outline",
+        ServiceKind::Dashdot => "server-outline",
+        ServiceKind::Qbittorrent => "download-outline",
+    }
+}
+
 const ROWS_TOP: f32 = 190.;
 const ROW_STEP: f32 = 104.;
-/// Graph style and other looks.
-const APPEARANCE_ROW: usize = ACCOUNTS_ROW + 1;
-const PHONE_ROW: usize = APPEARANCE_ROW + 1;
-/// Beside the phone button: About BrewDash and the data-source credits.
-const ABOUT_ROW: usize = PHONE_ROW + 1;
+
+/// Where the rows after the services in use sit: Online lists, Appearance and More services
+/// close the list, and the phone and About buttons come below it.
+#[derive(Clone, Copy)]
+struct Rows {
+    services: usize,
+}
+
+impl Rows {
+    fn of(ctx: &Ctx) -> Self {
+        Self {
+            services: listed(ctx).len(),
+        }
+    }
+    fn accounts(self) -> usize {
+        self.services
+    }
+    fn appearance(self) -> usize {
+        self.services + 1
+    }
+    /// The last row of the list: the services that are switched off.
+    fn more(self) -> usize {
+        self.services + 2
+    }
+    fn phone(self) -> usize {
+        self.services + 3
+    }
+    /// Beside the phone button: About and the data-source credits.
+    fn about(self) -> usize {
+        self.services + 4
+    }
+}
 
 impl Screen for SettingsScreen {
     fn update(&mut self, ctx: &mut Ctx) {
+        self.focus = self.focus.min(Rows::of(ctx).about());
         for (i, app) in [Arr::Radarr, Arr::Sonarr].into_iter().enumerate() {
             self.disks[i].poll(ctx.jobs);
             self.health[i].poll(ctx.jobs);
@@ -257,34 +316,42 @@ impl Screen for SettingsScreen {
         }
     }
 
-    fn point(&mut self, hit: crate::ui::Hit, _ctx: &mut Ctx) -> bool {
+    fn point(&mut self, hit: crate::ui::Hit, ctx: &mut Ctx) -> bool {
         if hit.zone == crate::ui::zone::CONTENT {
-            self.focus = hit.index.min(ABOUT_ROW);
+            self.focus = hit.index.min(Rows::of(ctx).about());
             return true;
         }
         false
     }
 
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
+        let rows = Rows::of(ctx);
+        self.focus = self.focus.min(rows.about());
         match key {
-            Key::Up if self.focus == ABOUT_ROW => self.focus = APPEARANCE_ROW,
+            Key::Up if self.focus == rows.about() => self.focus = rows.more(),
             Key::Up => self.focus = self.focus.saturating_sub(1),
-            Key::Down => self.focus = (self.focus + 1).min(PHONE_ROW),
-            Key::Right if self.focus == PHONE_ROW => self.focus = ABOUT_ROW,
-            Key::Left if self.focus == ABOUT_ROW => self.focus = PHONE_ROW,
+            Key::Down => self.focus = (self.focus + 1).min(rows.phone()),
+            Key::Right if self.focus == rows.phone() => self.focus = rows.about(),
+            Key::Left if self.focus == rows.about() => self.focus = rows.phone(),
             Key::Left | Key::Back => return Action::FocusRail,
-            Key::Ok if self.focus == PHONE_ROW => return Action::StartPhone,
-            Key::Ok if self.focus == ABOUT_ROW => {
+            Key::Ok if self.focus == rows.phone() => return Action::StartPhone,
+            Key::Ok if self.focus == rows.about() => {
                 return Action::Push(Box::new(super::about::About));
             }
-            Key::Ok if self.focus == APPEARANCE_ROW => {
+            Key::Ok if self.focus == rows.more() => {
+                if waiting(ctx).is_empty() {
+                    return Action::Toast("Every service is in use".into());
+                }
+                return Action::Push(Box::new(MoreServices::default()));
+            }
+            Key::Ok if self.focus == rows.appearance() => {
                 return Action::Push(Box::new(super::appearance::Appearance::new(ctx.settings)));
             }
-            Key::Ok if self.focus == ACCOUNTS_ROW => {
+            Key::Ok if self.focus == rows.accounts() => {
                 return Action::Push(Box::new(AccountsEdit::new(ctx.settings)));
             }
             Key::Ok => {
-                let kind = ServiceKind::ALL[self.focus];
+                let kind = listed(ctx)[self.focus];
                 return Action::Push(Box::new(ServiceEdit::new(kind, ctx.config(kind).clone())));
             }
             _ => {}
@@ -305,15 +372,17 @@ impl Screen for SettingsScreen {
             MUTED,
         );
         let w = 1000.;
+        let rows = Rows::of(ctx);
+        self.focus = self.focus.min(rows.about());
         // The list is longer than the screen: it scrolls to keep the focused row in view.
         let view = 1080. - ROWS_TOP - 30.;
-        let (start, end) = if self.focus <= APPEARANCE_ROW {
+        let (start, end) = if self.focus <= rows.more() {
             (
                 self.focus as f32 * ROW_STEP,
                 (self.focus + 1) as f32 * ROW_STEP,
             )
         } else {
-            let below = (APPEARANCE_ROW + 1) as f32 * ROW_STEP;
+            let below = (rows.more() + 1) as f32 * ROW_STEP;
             (below, below + 130.)
         };
         self.scroll.follow(start, end, view);
@@ -325,22 +394,12 @@ impl Screen for SettingsScreen {
             w + 40.,
             1080. - ROWS_TOP + 10.,
         ));
-        for (i, kind) in ServiceKind::ALL.iter().enumerate() {
+        for (i, kind) in listed(ctx).iter().enumerate() {
             let rect = Rect::new(x, ROWS_TOP + i as f32 * ROW_STEP - shift, w, ROW_STEP - 14.);
             let focused = self.focus == i;
             crate::ui::hit(rect, crate::ui::zone::CONTENT, i);
             widgets::row(r, rect, focused);
-            let icon = match kind {
-                ServiceKind::Sabnzbd => "cloud-download-outline",
-                ServiceKind::Radarr => "film-outline",
-                ServiceKind::Sonarr => "tv-outline",
-                ServiceKind::Seerr => "sparkles-outline",
-                ServiceKind::Pihole => "shield-checkmark-outline",
-                ServiceKind::Adguard => "shield-outline",
-                ServiceKind::Myspeed => "speedometer-outline",
-                ServiceKind::Dashdot => "server-outline",
-                ServiceKind::Qbittorrent => "download-outline",
-            };
+            let icon = kind_icon(*kind);
             ctx.icons.draw(
                 r,
                 icon,
@@ -392,12 +451,12 @@ impl Screen for SettingsScreen {
         }
         let accounts = Rect::new(
             x,
-            ROWS_TOP + ACCOUNTS_ROW as f32 * ROW_STEP - shift,
+            ROWS_TOP + rows.accounts() as f32 * ROW_STEP - shift,
             w,
             ROW_STEP - 14.,
         );
-        crate::ui::hit(accounts, crate::ui::zone::CONTENT, ACCOUNTS_ROW);
-        widgets::row(r, accounts, self.focus == ACCOUNTS_ROW);
+        crate::ui::hit(accounts, crate::ui::zone::CONTENT, rows.accounts());
+        widgets::row(r, accounts, self.focus == rows.accounts());
         ctx.icons.draw(
             r,
             "globe-outline",
@@ -441,12 +500,12 @@ impl Screen for SettingsScreen {
         );
         let appearance = Rect::new(
             x,
-            ROWS_TOP + APPEARANCE_ROW as f32 * ROW_STEP - shift,
+            ROWS_TOP + rows.appearance() as f32 * ROW_STEP - shift,
             w,
             ROW_STEP - 14.,
         );
-        crate::ui::hit(appearance, crate::ui::zone::CONTENT, APPEARANCE_ROW);
-        widgets::row(r, appearance, self.focus == APPEARANCE_ROW);
+        crate::ui::hit(appearance, crate::ui::zone::CONTENT, rows.appearance());
+        widgets::row(r, appearance, self.focus == rows.appearance());
         ctx.icons.draw(
             r,
             "pulse-outline",
@@ -482,25 +541,65 @@ impl Screen for SettingsScreen {
             MUTED,
             w - 140.,
         );
-        let phone = Rect::new(x, appearance.bottom() + 24., 520., 72.);
-        crate::ui::hit(phone, crate::ui::zone::CONTENT, PHONE_ROW);
+        let more = Rect::new(
+            x,
+            ROWS_TOP + rows.more() as f32 * ROW_STEP - shift,
+            w,
+            ROW_STEP - 14.,
+        );
+        crate::ui::hit(more, crate::ui::zone::CONTENT, rows.more());
+        widgets::row(r, more, self.focus == rows.more());
+        ctx.icons.draw(
+            r,
+            "add-circle-outline",
+            Rect::new(more.x + 30., more.y + 23., 44., 44.),
+            TEXT,
+        );
+        widgets::text(
+            r,
+            more.x + 100.,
+            more.y + 8.,
+            "More services",
+            H2,
+            Weight::Semibold,
+            TEXT,
+        );
+        let off = waiting(ctx);
+        let summary = if off.is_empty() {
+            "Every service is in use".to_owned()
+        } else {
+            let names: Vec<&str> = off.iter().map(|k| k.name()).collect();
+            format!("Not in use: {}", names.join(", "))
+        };
+        widgets::fitted(
+            r,
+            more.x + 100.,
+            more.y + 50.,
+            &summary,
+            SMALL,
+            Weight::Regular,
+            MUTED,
+            w - 140.,
+        );
+        let phone = Rect::new(x, more.bottom() + 24., 520., 72.);
+        crate::ui::hit(phone, crate::ui::zone::CONTENT, rows.phone());
         widgets::button(
             r,
             ctx.icons,
             phone,
             "qr-code-outline",
             "Set up with your phone",
-            self.focus == PHONE_ROW,
+            self.focus == rows.phone(),
         );
         let about = Rect::new(phone.right() + 24., phone.y, 360., phone.h);
-        crate::ui::hit(about, crate::ui::zone::CONTENT, ABOUT_ROW);
+        crate::ui::hit(about, crate::ui::zone::CONTENT, rows.about());
         widgets::button(
             r,
             ctx.icons,
             about,
             "information-circle-outline",
-            "About BrewDash",
-            self.focus == ABOUT_ROW,
+            "About CouchDash",
+            self.focus == rows.about(),
         );
         widgets::text(
             r,
@@ -1139,5 +1238,103 @@ impl Screen for AccountsEdit {
             "Save",
             self.focus == ACCOUNT_ROWS.len() + 1,
         );
+    }
+}
+/// The services that are switched off. OK on one opens its settings; once it is on it moves up
+/// into the Settings list.
+#[derive(Default)]
+pub struct MoreServices {
+    focus: usize,
+    scroll: widgets::Scroll,
+}
+
+impl Screen for MoreServices {
+    fn point(&mut self, hit: crate::ui::Hit, ctx: &mut Ctx) -> bool {
+        if hit.zone == crate::ui::zone::CONTENT {
+            self.focus = hit.index.min(waiting(ctx).len().saturating_sub(1));
+            return true;
+        }
+        false
+    }
+
+    fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
+        let off = waiting(ctx);
+        if off.is_empty() {
+            return Action::Pop;
+        }
+        self.focus = self.focus.min(off.len() - 1);
+        match key {
+            Key::Up => self.focus = self.focus.saturating_sub(1),
+            Key::Down => self.focus = (self.focus + 1).min(off.len() - 1),
+            Key::Back | Key::Left => return Action::Pop,
+            Key::Ok => {
+                let kind = off[self.focus];
+                return Action::Push(Box::new(ServiceEdit::new(kind, ctx.config(kind).clone())));
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
+        let x = content().x;
+        let off = waiting(ctx);
+        self.focus = self.focus.min(off.len().saturating_sub(1));
+        widgets::heading(r, x, TOP, "More services");
+        widgets::text(
+            r,
+            x,
+            TOP + 86.,
+            "Switched off for now. Set one up and it moves to the Settings list.",
+            BODY,
+            Weight::Regular,
+            MUTED,
+        );
+        let w = 1000.;
+        let view = 1080. - ROWS_TOP - 30.;
+        self.scroll.follow(
+            self.focus as f32 * ROW_STEP,
+            (self.focus + 1) as f32 * ROW_STEP,
+            view,
+        );
+        self.scroll.step();
+        let shift = self.scroll.offset;
+        r.push_clip(Rect::new(
+            x - 20.,
+            ROWS_TOP - 10.,
+            w + 40.,
+            1080. - ROWS_TOP + 10.,
+        ));
+        for (i, kind) in off.iter().enumerate() {
+            let rect = Rect::new(x, ROWS_TOP + i as f32 * ROW_STEP - shift, w, ROW_STEP - 14.);
+            crate::ui::hit(rect, crate::ui::zone::CONTENT, i);
+            widgets::row(r, rect, self.focus == i);
+            ctx.icons.draw(
+                r,
+                kind_icon(*kind),
+                Rect::new(rect.x + 30., rect.y + 23., 44., 44.),
+                TEXT,
+            );
+            widgets::text(
+                r,
+                rect.x + 100.,
+                rect.y + 8.,
+                kind.name(),
+                H2,
+                Weight::Semibold,
+                TEXT,
+            );
+            widgets::fitted(
+                r,
+                rect.x + 100.,
+                rect.y + 50.,
+                &format!("{} · off", kind.tagline()),
+                SMALL,
+                Weight::Regular,
+                MUTED,
+                w - 140.,
+            );
+        }
+        r.pop_clip();
     }
 }
