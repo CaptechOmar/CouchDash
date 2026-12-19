@@ -71,6 +71,9 @@ pub struct Texture {
     pub id: u32,
     pub width: u32,
     pub height: u32,
+    /// Average colour of the left third of the picture (set by the image cache; black for
+    /// textures that are not pictures). Cards use it to blend into their art.
+    pub edge: [u8; 3],
 }
 
 const FLOATS: usize = 15;
@@ -691,7 +694,12 @@ fn upload_rgba(width: u32, height: u32, rgba: &[u8]) -> Texture {
             rgba.as_ptr().cast(),
         );
     }
-    Texture { id, width, height }
+    Texture {
+        id,
+        width,
+        height,
+        edge: [0, 0, 0],
+    }
 }
 
 /// Re-exported so screens can name weights without reaching into `text`.

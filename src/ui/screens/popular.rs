@@ -397,7 +397,18 @@ fn paint(
     zone: u16,
 ) {
     let info = state.info_for(title);
-    r.rounded(at, RADIUS, HERO_BASE);
+    // The solid part of an open card takes a dark shade of its art's left edge, so the two
+    // blend into one.
+    let base = texture.map_or(HERO_BASE, |t| {
+        let c = |v: u8, floor: f32| (f32::from(v) / 255. * 0.42 + floor).min(1.);
+        Color(
+            c(t.edge[0], 0.03),
+            c(t.edge[1], 0.035),
+            c(t.edge[2], 0.045),
+            1.,
+        )
+    });
+    r.rounded(at, RADIUS, base);
     let art = Rect::new(
         at.x + at.w * 0.30 * open,
         at.y,
@@ -453,18 +464,18 @@ fn paint(
     // buttons readable.
     if open > 0.01 {
         let melt = Rect::new(art.x - 2., at.y, art.w * 0.7, at.h);
-        r.gradient_h(melt, RADIUS, HERO_BASE.alpha(open), HERO_BASE.alpha(0.));
+        r.gradient_h(melt, RADIUS, base.alpha(open), base.alpha(0.));
         r.gradient_h(
             Rect::new(at.x, at.y, at.w * 0.62, at.h),
             RADIUS,
-            HERO_BASE.alpha(0.55 * open),
-            HERO_BASE.alpha(0.),
+            base.alpha(0.55 * open),
+            base.alpha(0.),
         );
         r.gradient(
             Rect::new(at.x, at.y + at.h * 0.5, at.w, at.h * 0.5),
             RADIUS,
-            HERO_BASE.alpha(0.),
-            HERO_BASE.alpha(0.6 * open),
+            base.alpha(0.),
+            base.alpha(0.6 * open),
         );
     }
     let edge = if on && open > 0.5 {

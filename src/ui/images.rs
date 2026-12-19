@@ -20,6 +20,7 @@ struct Decoded {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
+    edge: [u8; 3],
 }
 
 enum Slot {
@@ -65,11 +66,32 @@ fn decode(bytes: &[u8], max_width: u32, soften: bool) -> Result<Decoded, String>
     // A few dozen pixels blurred a little; drawn large, the texture filter does the rest.
     let image = if soften { image.blur(1.2) } else { image };
     let rgba = image.to_rgba8();
+    let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+    let edge = left_colour(rgba.as_raw(), w, h);
     Ok(Decoded {
-        width: rgba.width(),
-        height: rgba.height(),
+        width: w as u32,
+        height: h as u32,
         rgba: rgba.into_raw(),
+        edge,
     })
+}
+
+/// Average colour of the left third of an RGBA picture, sampled sparsely.
+fn left_colour(rgba: &[u8], w: usize, h: usize) -> [u8; 3] {
+    let (mut sum, mut n) = ([0u64; 3], 0u64);
+    for y in (0..h).step_by(4) {
+        for x in (0..(w / 3).max(1)).step_by(4) {
+            let at = (y * w + x) * 4;
+            if let Some(px) = rgba.get(at..at + 3) {
+                for c in 0..3 {
+                    sum[c] += u64::from(px[c]);
+                }
+                n += 1;
+            }
+        }
+    }
+    let n = n.max(1);
+    [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8]
 }
 
 /// JPEGs go through jpeg-decoder: zune-jpeg (inside `image`) drops the colour of baseline
@@ -177,7 +199,8 @@ impl Images {
             if uploads < 4
                 && let Slot::Decoded(d) = slot
             {
-                let texture = renderer.upload(d.width, d.height, &d.rgba);
+                let mut texture = renderer.upload(d.width, d.height, &d.rgba);
+                texture.edge = d.edge;
                 *slot = Slot::Ready(texture);
                 uploads += 1;
             }
