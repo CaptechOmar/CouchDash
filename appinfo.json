@@ -4,7 +4,7 @@
   "vendor": "sodasoba1",
   "type": "native",
   "main": "brewdash",
-  "title": "BrewDash",
+  "title": "CouchDash",
   "icon": "assets/icons/icon.png",
   "largeIcon": "assets/icons/icon-large.png",
   "appDescription": "SABnzbd, Radarr, Sonarr and Seerr on your TV.",

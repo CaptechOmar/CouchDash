@@ -69,7 +69,7 @@ Everything talks to your own servers over your home network. Only the optional o
      scp -O tv.captechomar.couchdash_<version>_arm.ipk root@<tv-address>:/tmp/brewdash.ipk
      ssh root@<tv-address> "luna-send -i luna://com.webos.appInstallService/dev/install '{\"id\":\"tv.captechomar.couchdash\",\"ipkUrl\":\"/tmp/brewdash.ipk\",\"subscribe\":true}'"
      ```
-4. Open **BrewDash** from the TV's app list.
+4. Open **CouchDash** from the TV's app list.
 
 ### Getting updates in the Homebrew Channel
 

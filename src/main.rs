@@ -231,7 +231,7 @@ fn run() -> Result<(), String> {
     gl_attr.set_depth_size(0);
     gl_attr.set_stencil_size(0);
 
-    let mut builder = video.window("BrewDash", 1920, 1080);
+    let mut builder = video.window("CouchDash", 1920, 1080);
     builder.opengl().allow_highdpi().position_centered();
     if webos {
         builder.fullscreen_desktop();

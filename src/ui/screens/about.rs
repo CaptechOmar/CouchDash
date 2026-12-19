@@ -53,7 +53,7 @@ impl Screen for About {
             r,
             x + 140.,
             top + 8.,
-            "BrewDash",
+            "CouchDash",
             TITLE,
             Weight::Semibold,
             TEXT,
