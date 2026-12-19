@@ -8,6 +8,11 @@ import { prepareWebosRuntime, verifyWebosSdl } from './webos-runtime.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(await fs.readFile(path.join(root, 'appinfo.json'), 'utf8'));
+// CI beta builds stamp a rising build number so the Homebrew Channel offers each one as an update.
+const buildVersion = process.env.BREWDASH_BUILD_VERSION;
+if (buildVersion && !/^\d+\.\d+\.\d+$/.test(buildVersion)) {
+  throw new Error('BREWDASH_BUILD_VERSION must look like 1.2.3.');
+}
 const project = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 const cargo = await fs.readFile(path.join(root, 'Cargo.toml'), 'utf8');
 const cargoVersion = /^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1];
@@ -60,7 +65,8 @@ const sdlName = 'libSDL2-2.0.so.0';
 const sdl = await fs.readFile(path.join(runtime, 'lib', sdlName));
 verifyWebosSdl(sdl);
 await fs.writeFile(path.join(stage, 'lib', sdlName), sdl);
-await fs.writeFile(path.join(stage, 'appinfo.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+const packaged = { ...manifest, version: buildVersion || manifest.version };
+await fs.writeFile(path.join(stage, 'appinfo.json'), `${JSON.stringify(packaged, null, 2)}\n`);
 
 const state = path.join(out, 'cli-state');
 await fs.mkdir(state, { recursive: true });
@@ -78,7 +84,7 @@ const result = spawnSync(
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 
-const filename = `${manifest.id}_${manifest.version}_arm.ipk`;
+const filename = `${manifest.id}_${packaged.version}_arm.ipk`;
 const hash = createHash('sha256')
   .update(await fs.readFile(path.join(dist, filename)))
   .digest('hex');

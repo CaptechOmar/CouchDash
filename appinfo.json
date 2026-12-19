@@ -1,10 +1,10 @@
 {
-  "id": "app.brewdash.soda",
+  "id": "app.brewdash.soda.upstream",
   "version": "0.2.0",
   "vendor": "sodasoba1",
   "type": "native",
   "main": "brewdash",
-  "title": "BrewDash",
+  "title": "BrewDash Upstream",
   "icon": "assets/icons/icon.png",
   "largeIcon": "assets/icons/icon-large.png",
   "appDescription": "SABnzbd, Radarr, Sonarr and Seerr on your TV.",

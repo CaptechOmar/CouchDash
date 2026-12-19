@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const APP_ID: &str = "app.brewdash.soda";
+pub const APP_ID: &str = "app.brewdash.soda.upstream";
 const FILE: &str = "settings.json";
 
 pub struct Storage {
