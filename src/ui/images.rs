@@ -182,11 +182,17 @@ impl Images {
 /// Whether Seerr's `/imageproxy` answered before: 0 unknown, 1 yes, 2 no.
 static PROXY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// `https://image.tmdb.org/t/p/original/x.jpg` → `/t/p/w300/x.jpg` (posters never need more).
+/// `https://image.tmdb.org/t/p/original/x.jpg` → `/t/p/w300/x.jpg` (posters never need more; a `w780` backdrop keeps its size).
 pub fn tmdb_path(url: &str) -> Option<String> {
     let path = url.strip_prefix("https://image.tmdb.org")?;
     let file = path.rsplit('/').next()?;
-    (!file.is_empty() && !path.contains("..")).then(|| format!("/t/p/w300/{file}"))
+    // Backdrops are wide, so they keep their 780 px size; everything else is a poster.
+    let size = if path.starts_with("/t/p/w780/") {
+        "w780"
+    } else {
+        "w300"
+    };
+    (!file.is_empty() && !path.contains("..")).then(|| format!("/t/p/{size}/{file}"))
 }
 
 fn tmdb(

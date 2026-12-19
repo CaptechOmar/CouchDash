@@ -39,9 +39,9 @@ const chunk = (type, data) => {
   sum.writeUInt32BE(crc(body));
   return Buffer.concat([len, body, sum]);
 };
-function poster(seed) {
-  const w = 200;
-  const h = 300;
+function poster(seed, wide = false) {
+  const w = wide ? 520 : 200;
+  const h = wide ? 293 : 300;
   const hue = (seed * 67) % 360;
   const rgb = (l) => {
     const a = 0.5 * Math.min(l, 1 - l);
@@ -141,6 +141,7 @@ const seerrMedia = (i, type) => ({
   firstAirDate: '2025-09-12',
   overview: 'Invented for previews.',
   posterPath: `/mock-${i}.png`,
+  backdropPath: `/mock-${i}.png`,
   voteAverage: 7.1,
   mediaInfo: i % 3 === 0 ? { status: 5 } : undefined,
 });
@@ -383,8 +384,8 @@ function anilist() {
 function seerr(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   if (p === '/status') return { version: '2.1.0' };
-  const proxied = url.pathname.match(/^\/imageproxy\/tmdb\/t\/p\/\w+\/mock-(\d+)\.png$/);
-  if (proxied) return poster(Number(proxied[1]) + 80);
+  const proxied = url.pathname.match(/^\/imageproxy\/tmdb\/t\/p\/(\w+)\/mock-(\d+)\.png$/);
+  if (proxied) return poster(Number(proxied[2]) + 80, proxied[1] === 'w780');
   if (p === '/auth/me') return { id: 1, displayName: 'Admin' };
   if (p.startsWith('/discover')) {
     const type = p.includes('/tv') ? 'tv' : p.includes('movies') ? 'movie' : null;

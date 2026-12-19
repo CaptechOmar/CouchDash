@@ -5,7 +5,7 @@ use super::online::Row;
 use crate::core::config::ServiceKind;
 use crate::domain::discover::{Title, TmdbList};
 use crate::domain::seerr::MediaType;
-use crate::graphics::renderer::{Rect, Renderer, Weight};
+use crate::graphics::renderer::{Color, Rect, Renderer, Texture, Weight};
 use crate::ui::{Ctx, theme::*, widgets};
 use std::collections::HashSet;
 
@@ -21,8 +21,13 @@ pub const SOURCES: [Row; 4] = [
 const LIMIT: usize = 16;
 /// Height of the strip's row of art.
 pub const ART_H: f32 = 300.;
-const POSTER_W: f32 = ART_H / 1.5;
+/// Wide cards beside the featured title.
+const CARD_W: f32 = 470.;
 const GAP: f32 = 24.;
+const HERO_RADIUS: f32 = 26.;
+const CARD_RADIUS: f32 = 22.;
+/// The featured card's own dark base, which the backdrop fades into.
+const HERO_BASE: Color = Color::rgb(0x12161c);
 
 /// The titles of `lists`, taking one from each in turn, every title once however many lists it is
 /// in. Each comes with where it was first found: "Trending" or "Popular".
@@ -52,9 +57,9 @@ pub fn merge<'a>(lists: &[Vec<&'a Title>]) -> Vec<(&'a Title, &'static str)> {
     out
 }
 
-/// Width of the featured title: wide, but never so wide that no poster fits beside it.
+/// Width of the featured title: wide, but never so wide that no card shows beside it.
 fn hero_width(strip: f32) -> f32 {
-    (strip - POSTER_W - 2. * GAP).clamp(520., 780.)
+    (strip - CARD_W * 0.6 - GAP).clamp(520., 840.)
 }
 
 /// Where item `n` sits, with the strip scrolled by `offset`.
@@ -63,9 +68,15 @@ fn item_rect(row: Rect, n: usize, offset: f32) -> Rect {
     if n == 0 {
         Rect::new(row.x - offset, row.y, hero, ART_H)
     } else {
-        let x = row.x + hero + GAP + (n - 1) as f32 * (POSTER_W + GAP) - offset;
-        Rect::new(x, row.y, POSTER_W, ART_H)
+        let x = row.x + hero + GAP + (n - 1) as f32 * (CARD_W + GAP) - offset;
+        Rect::new(x, row.y, CARD_W, ART_H)
     }
+}
+
+/// The wide art of a title, or its poster when TMDB has no backdrop (or it is still loading).
+fn art(ctx: &mut Ctx, title: &Title) -> Option<Texture> {
+    public_poster(ctx, title.backdrop.as_deref())
+        .or_else(|| public_poster(ctx, title.poster.as_deref()))
 }
 
 /// Draws the strip and returns the focus ring's target.
@@ -103,68 +114,87 @@ pub fn draw(
             continue;
         }
         let on = focused && n == column;
+        let radius = if n == 0 { HERO_RADIUS } else { CARD_RADIUS };
         if on {
-            ring = Some((at, 18.));
+            ring = Some((at, radius));
         }
         crate::ui::hit(at, zone, n);
-        let texture = public_poster(ctx, title.poster.as_deref());
+        let texture = art(ctx, title);
         if n == 0 {
             hero(r, ctx, at, title, tag, texture, on);
         } else {
-            match texture {
-                Some(t) => r.image(t, at, 18., TEXT),
-                None => {
-                    r.rounded(at, 18., PANEL_HI);
-                    ctx.icons.draw(
-                        r,
-                        "film-outline",
-                        Rect::new(at.x + at.w / 2. - 32., at.y + 60., 64., 64.),
-                        FAINT,
-                    );
-                }
-            }
-            // The name sits on a dark fade at the bottom of the poster.
-            let fade = Rect::new(at.x, at.bottom() - 110., at.w, 110.);
-            r.gradient(fade, 18., BG.alpha(0.), BG.alpha(0.88));
-            let lines = widgets::wrap(r, &title.title, SMALL, Weight::Semibold, at.w - 28., 2);
-            let mut y = at.bottom() - 18. - lines.len() as f32 * 27.;
-            for line in &lines {
-                widgets::text(r, at.x + 14., y, line, SMALL, Weight::Semibold, TEXT);
-                y += 27.;
-            }
+            card(r, ctx, at, title, texture);
         }
     }
     r.pop_clip();
     ring
 }
 
-/// The featured title: its story on the left and its poster on the right.
+/// A wide card: the art with the name on a fade at the bottom and a faint glass edge.
+fn card(r: &mut Renderer, ctx: &Ctx, at: Rect, title: &Title, texture: Option<Texture>) {
+    match texture {
+        Some(t) => r.image(t, at, CARD_RADIUS, TEXT),
+        None => {
+            r.rounded(at, CARD_RADIUS, PANEL_HI);
+            ctx.icons.draw(
+                r,
+                "film-outline",
+                Rect::new(at.x + at.w / 2. - 32., at.y + 90., 64., 64.),
+                FAINT,
+            );
+        }
+    }
+    let fade = Rect::new(at.x, at.bottom() - 130., at.w, 130.);
+    r.gradient(fade, CARD_RADIUS, BG.alpha(0.), BG.alpha(0.85));
+    let lines = widgets::wrap(r, &title.title, BODY, Weight::Semibold, at.w - 44., 2);
+    let mut y = at.bottom() - 24. - lines.len() as f32 * 32.;
+    for line in &lines {
+        widgets::text(r, at.x + 22., y, line, BODY, Weight::Semibold, TEXT);
+        y += 32.;
+    }
+    r.border(at, CARD_RADIUS, 2., TEXT.alpha(0.16));
+}
+
+/// The featured title. Its art fills the card and fades into the dark base on the left, where
+/// the story sits, so the card takes on the colours of the film.
 fn hero(
     r: &mut Renderer,
     ctx: &Ctx,
     at: Rect,
     title: &Title,
     tag: &str,
-    texture: Option<crate::graphics::renderer::Texture>,
+    texture: Option<Texture>,
     on: bool,
 ) {
-    r.gradient(at, 18., CARD_TOP, CARD_BOTTOM);
-    let art = Rect::new(at.right() - POSTER_W, at.y, POSTER_W, at.h);
+    r.rounded(at, HERO_RADIUS, HERO_BASE);
+    let art = Rect::new(at.x + at.w * 0.28, at.y, at.w * 0.72, at.h);
     match texture {
-        Some(t) => r.image(t, art, 18., TEXT),
-        None => r.rounded(art, 18., PANEL_HI),
+        Some(t) => r.image(t, art, HERO_RADIUS, TEXT),
+        None => r.rounded(art, HERO_RADIUS, PANEL_HI),
     }
-    let x = at.x + 30.;
-    let w = at.w - POSTER_W - 60.;
+    // Left to right the base melts into the art; a little darkness along the bottom keeps the
+    // buttons readable.
+    let melt = Rect::new(art.x - 2., at.y, art.w * 0.62, at.h);
+    r.gradient_h(melt, HERO_RADIUS, HERO_BASE, HERO_BASE.alpha(0.));
+    r.gradient(
+        Rect::new(at.x, at.y + at.h * 0.45, at.w, at.h * 0.55),
+        HERO_RADIUS,
+        HERO_BASE.alpha(0.),
+        HERO_BASE.alpha(0.6),
+    );
+    r.border(at, HERO_RADIUS, 2., TEXT.alpha(0.18));
+
+    let x = at.x + 34.;
+    let w = at.w * 0.54;
     let kind = match title.kind {
-        MediaType::Movie => "Movie",
+        MediaType::Movie => "Movies",
         MediaType::Tv => "Series",
     };
     widgets::text(
         r,
         x,
-        at.y + 20.,
-        &format!("{tag} · {kind}"),
+        at.y + 26.,
+        &format!("{tag} {kind}"),
         SMALL,
         Weight::Regular,
         MUTED,
@@ -172,41 +202,54 @@ fn hero(
     widgets::fitted(
         r,
         x,
-        at.y + 52.,
+        at.y + 56.,
         &title.title,
         TITLE,
         Weight::Semibold,
         TEXT,
         w,
     );
+    // Year, age rating, and the audience score with a dot in its colour.
     let mut meta = vec![title.year.clone()];
     if !title.certification.trim().is_empty() {
         meta.push(title.certification.trim().to_owned());
     }
-    if title.rating > 0. {
-        meta.push(format!("{:.1} rating", title.rating));
-    }
     meta.retain(|m| !m.is_empty() && m != "0");
-    widgets::fitted(
-        r,
-        x,
-        at.y + 112.,
-        &meta.join(" · "),
-        SMALL,
-        Weight::Regular,
-        MUTED,
-        w,
-    );
+    let mut mx = x;
+    let line = meta.join(" · ");
+    if !line.is_empty() {
+        widgets::fitted(r, mx, at.y + 118., &line, SMALL, Weight::Regular, MUTED, w);
+        mx += r.measure(&line, SMALL, Weight::Regular) + 18.;
+    }
+    if title.rating > 0. {
+        let dot = if title.rating >= 7. {
+            ACCENT
+        } else if title.rating >= 5. {
+            DASH_YELLOW
+        } else {
+            RED
+        };
+        r.rounded(Rect::new(mx, at.y + 127., 12., 12.), 6., dot);
+        widgets::text(
+            r,
+            mx + 22.,
+            at.y + 118.,
+            &format!("{:.0}% Rating", title.rating * 10.),
+            SMALL,
+            Weight::Regular,
+            MUTED,
+        );
+    }
     let story = widgets::wrap(r, &title.overview, SMALL, Weight::Regular, w, 3);
     for (i, line) in story.iter().enumerate() {
         widgets::text(
             r,
             x,
-            at.y + 150. + i as f32 * 28.,
+            at.y + 158. + i as f32 * 28.,
             line,
             SMALL,
             Weight::Regular,
-            MUTED,
+            TEXT.alpha(0.78),
         );
     }
     let label = match title.kind {
@@ -218,7 +261,7 @@ fn hero(
     widgets::button(
         r,
         ctx.icons,
-        Rect::new(x, at.bottom() - 30. - 64., bw, 64.),
+        Rect::new(x, at.bottom() - 28. - 64., bw, 64.),
         "star-outline",
         label,
         on,
@@ -240,6 +283,7 @@ mod tests {
             poster: None,
             rating: 0.,
             certification: String::new(),
+            backdrop: None,
         }
     }
 

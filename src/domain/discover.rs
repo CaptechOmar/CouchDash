@@ -18,6 +18,8 @@ pub struct Title {
     pub rating: f64,
     /// Age rating in the chosen country (empty when unknown).
     pub certification: String,
+    /// Wide TMDB art for the featured card.
+    pub backdrop: Option<String>,
 }
 
 /// Desktop previews point these at the mock servers (`BREWDASH_TMDB_URL`, `BREWDASH_TRAKT_URL`).
@@ -107,6 +109,7 @@ fn tmdb_title(v: &Value, kind: MediaType) -> Title {
         poster: poster_url(&s(v, "poster_path")),
         rating: v.get("vote_average").and_then(Value::as_f64).unwrap_or(0.),
         certification: String::new(),
+        backdrop: super::seerr::backdrop_url(&s(v, "backdrop_path")),
     }
 }
 
@@ -238,6 +241,7 @@ pub fn trakt_anticipated(
                 poster: None,
                 rating: m.get("rating").and_then(Value::as_f64).unwrap_or(0.),
                 certification: String::new(),
+                backdrop: None,
             }
         })
         .collect())
@@ -367,6 +371,7 @@ pub fn tvmaze_tonight(t: &dyn Transport, country: &str, date: &str) -> ApiResult
                     .and_then(Value::as_f64)
                     .unwrap_or(0.),
                 certification: String::new(),
+                backdrop: None,
             })
         })
         .collect())
@@ -445,6 +450,7 @@ pub fn anilist(
                         .map(str::to_owned),
                     rating: m.get("averageScore").and_then(Value::as_f64).unwrap_or(0.) / 10.,
                     certification: String::new(),
+                    backdrop: None,
                 }
             })
             .collect(),

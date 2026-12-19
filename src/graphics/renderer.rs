@@ -338,21 +338,34 @@ impl Renderer {
         radius: f32,
         border: f32,
     ) {
+        self.quad4(texture, p, uv, [top, top, bottom, bottom], radius, border);
+    }
+
+    /// One quad with a colour per corner (top-left, top-right, bottom-right, bottom-left).
+    fn quad4(
+        &mut self,
+        texture: u32,
+        p: Rect,
+        uv: Rect,
+        colors: [Color; 4],
+        radius: f32,
+        border: f32,
+    ) {
         self.bind(texture);
         let (hw, hh) = (p.w / 2., p.h / 2.);
         let corners = [
-            (p.x, p.y, uv.x, uv.y, top, -hw, -hh),
-            (p.right(), p.y, uv.right(), uv.y, top, hw, -hh),
+            (p.x, p.y, uv.x, uv.y, colors[0], -hw, -hh),
+            (p.right(), p.y, uv.right(), uv.y, colors[1], hw, -hh),
             (
                 p.right(),
                 p.bottom(),
                 uv.right(),
                 uv.bottom(),
-                bottom,
+                colors[2],
                 hw,
                 hh,
             ),
-            (p.x, p.bottom(), uv.x, uv.bottom(), bottom, -hw, hh),
+            (p.x, p.bottom(), uv.x, uv.bottom(), colors[3], -hw, hh),
         ];
         let radius = radius.min(hw).min(hh).max(0.);
         for (x, y, u, v, c, lx, ly) in corners {
@@ -389,6 +402,20 @@ impl Renderer {
             Rect::new(0., 0., 1., 1.),
             top,
             bottom,
+            radius * self.scale,
+            0.,
+        );
+    }
+
+    /// A left-to-right gradient.
+    pub fn gradient_h(&mut self, r: Rect, radius: f32, left: Color, right: Color) {
+        let p = self.phys(r);
+        let id = self.white.id;
+        self.quad4(
+            id,
+            p,
+            Rect::new(0., 0., 1., 1.),
+            [left, right, right, left],
             radius * self.scale,
             0.,
         );

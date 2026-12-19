@@ -153,6 +153,7 @@ fn from_media(m: Media) -> Title {
         poster: m.poster,
         rating: m.rating,
         certification: String::new(),
+        backdrop: m.backdrop,
     }
 }
 
@@ -363,6 +364,7 @@ pub fn open_title(ctx: &Ctx, t: &Title) -> Action {
                 status: 0,
                 rating: t.rating,
                 certification: t.certification.clone(),
+                backdrop: t.backdrop.clone(),
             })))
         }
         _ => Action::Toast("Set up Radarr, Sonarr or Seerr to add this".into()),

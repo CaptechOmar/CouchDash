@@ -36,6 +36,12 @@ pub fn poster_url(path: &str) -> Option<String> {
         .then(|| format!("https://image.tmdb.org/t/p/w300{path}"))
 }
 
+/// TMDB backdrop URL (780 px wide) for a `backdropPath`.
+pub fn backdrop_url(path: &str) -> Option<String> {
+    (path.starts_with('/') && path.len() > 1 && !path.contains(".."))
+        .then(|| format!("https://image.tmdb.org/t/p/w780{path}"))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaType {
     Movie,
@@ -84,6 +90,7 @@ pub struct Media {
     pub rating: f64,
     /// Age rating in the chosen country, when it has been looked up (empty otherwise).
     pub certification: String,
+    pub backdrop: Option<String>,
 }
 
 fn parse_media(v: &Value, kind: Option<MediaType>) -> Option<Media> {
@@ -109,6 +116,7 @@ fn parse_media(v: &Value, kind: Option<MediaType>) -> Option<Media> {
             .unwrap_or(0),
         rating: v.get("voteAverage").and_then(Value::as_f64).unwrap_or(0.),
         certification: String::new(),
+        backdrop: backdrop_url(&s(v, "backdropPath")),
     })
 }
 
