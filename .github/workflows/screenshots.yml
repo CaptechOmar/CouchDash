@@ -67,7 +67,7 @@ jobs:
           OUT="$RUNNER_TEMP/brewdash-screenshots"
           rm -rf "$OUT"
           sh tools/screenshots.sh target/release/brewdash "$OUT"
-          expected=$(grep -c '^shot ' tools/screenshots.sh)
+          expected=$(grep -cE '^shotx? ' tools/screenshots.sh)
           actual=$(find "$OUT" -maxdepth 1 -type f -name '*.png' | wc -l)
           echo "Expected screenshots: $expected"
           echo "Rendered screenshots: $actual"
