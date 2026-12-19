@@ -738,7 +738,6 @@ impl Screen for Dashboard {
         }
         self.focus = (hit.zone - rows) as usize;
         if hit.index >= popular::BUTTON_HIT {
-            self.columns[self.focus.min(SLOTS - 1)] = 0;
             self.pop.button = hit.index - popular::BUTTON_HIT;
         } else {
             self.columns[self.focus.min(SLOTS - 1)] = hit.index;
@@ -777,9 +776,10 @@ impl Screen for Dashboard {
         wanted.dedup();
         self.online.update(ctx, &wanted);
         if let Some(slot) = self.cards(ctx).iter().position(|c| *c == Card::Popular) {
-            let strip = self.popular();
-            let (hero, len) = (strip.first().map(|(t, _)| (*t).clone()), strip.len());
             let slot = slot.min(SLOTS - 1);
+            let strip = self.popular();
+            let at = self.columns[slot].min(strip.len().saturating_sub(1));
+            let (hero, len) = (strip.get(at).map(|(t, _)| (*t).clone()), strip.len());
             let mut column = self.columns[slot];
             self.pop.update(ctx, hero.as_ref(), len, &mut column);
             self.columns[slot] = column;
@@ -901,7 +901,7 @@ impl Screen for Dashboard {
             {
                 self.pop.button = 1;
             }
-            Key::Left if card == Card::Popular && *column == 0 && self.pop.button == 1 => {
+            Key::Left if card == Card::Popular && self.pop.button == 1 => {
                 self.pop.button = 0;
             }
             Key::Left if len > 0 && *column > 0 => *column -= 1,
@@ -1162,7 +1162,7 @@ impl Screen for Dashboard {
                         if items.is_empty() {
                             (None, true)
                         } else {
-                            let ring = popular::draw(
+                            popular::draw(
                                 r,
                                 ctx,
                                 rect,
@@ -1173,7 +1173,7 @@ impl Screen for Dashboard {
                                 &mut pop,
                                 crate::ui::zone::ROWS + i as u16,
                             );
-                            (ring, false)
+                            (None::<(Rect, f32)>, false)
                         }
                     };
                     self.row_scroll[slot] = scroll;

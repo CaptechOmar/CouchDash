@@ -647,16 +647,18 @@ fn draw_rail(
     let width = lerp(RAIL_W, RAIL_OPEN_W);
     // The floating menu is a rounded panel inside the screen edges, with a thin outline.
     let edge = if floating { FLOAT_PAD } else { 0. };
+    // Frosted glass: the page behind (blurred art on the dashboard) shows through a darkened,
+    // lightly tinted panel with a faint edge.
     if floating {
         let panel = Rect::new(edge, edge, width - 2. * edge, 1080. - 2. * edge);
-        r.rounded(panel, 28., PANEL_HI);
-        r.rounded(
-            Rect::new(panel.x + 1.5, panel.y + 1.5, panel.w - 3., panel.h - 3.),
-            26.5,
-            RAIL,
-        );
+        r.rounded(panel, 28., BG.alpha(0.5));
+        r.gradient(panel, 28., TEXT.alpha(0.1), TEXT.alpha(0.03));
+        r.border(panel, 28., 2., TEXT.alpha(0.16));
     } else {
-        r.fill(Rect::new(0., 0., width, 1080.), RAIL);
+        let panel = Rect::new(0., 0., width, 1080.);
+        r.fill(panel, BG.alpha(0.55));
+        r.gradient(panel, 0., TEXT.alpha(0.08), TEXT.alpha(0.03));
+        r.fill(Rect::new(width - 1.5, 0., 1.5, 1080.), TEXT.alpha(0.12));
     }
     ctx.icons
         .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
@@ -682,7 +684,11 @@ fn draw_rail(
     let icon = lerp(size / 2., (size * 0.55).round());
     if let Some(i) = items.iter().position(|s| *s == section) {
         let y = RAIL_START + i as f32 * step;
-        r.rounded(Rect::new(row_x, y, row_w, size), size * 0.28, PANEL_HI);
+        r.rounded(
+            Rect::new(row_x, y, row_w, size),
+            size * 0.28,
+            TEXT.alpha(0.13),
+        );
         r.rounded(
             Rect::new(edge + 2., y + size * 0.22, 5., size * 0.56),
             2.5,

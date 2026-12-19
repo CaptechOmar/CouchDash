@@ -9,7 +9,7 @@ use crate::domain::discover::{Title, TmdbList};
 use crate::domain::seerr::{self, HeroInfo, MediaType};
 use crate::graphics::renderer::{Color, Rect, Renderer, Texture, Weight};
 use crate::ui::{Action, Ctx, jobs::Loader, theme::*, widgets};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The lists the strip draws from, in the order they take turns. The first two are trending.
 pub const SOURCES: [Row; 4] = [
@@ -23,13 +23,11 @@ pub const SOURCES: [Row; 4] = [
 const LIMIT: usize = 16;
 /// Height of the strip's row of art.
 pub const ART_H: f32 = 410.;
-/// Wide cards beside the featured title.
-const CARD_W: f32 = 520.;
+/// Width of a card that is not open.
+const CARD_W: f32 = 560.;
 const GAP: f32 = 24.;
-const HERO_RADIUS: f32 = 26.;
-const CARD_RADIUS: f32 = 22.;
-/// How far the focused card grows on every side.
-const GROW: f32 = 16.;
+const RADIUS: f32 = 28.;
+const BUTTON_RADIUS: f32 = 20.;
 /// The featured card's own dark base, which the backdrop fades into.
 const HERO_BASE: Color = Color::rgb(0x12161c);
 /// Seconds of stillness before the strip moves by itself, and between its steps.
@@ -41,10 +39,16 @@ pub const BUTTON_HIT: usize = 1000;
 /// What the strip remembers between frames.
 #[derive(Default)]
 pub struct State {
-    /// Which button is focused on the featured card: 0 request, 1 watchlist.
+    /// Which button is focused on the open card: 0 request, 1 watchlist.
     pub button: usize,
-    grow: f32,
+    /// How far each card is open (0 closed, 1 open), easing towards the card in view.
+    opens: Vec<f32>,
+    last_frame: Option<std::time::Instant>,
     shown: usize,
+    /// Details already fetched, by title, and the last one asked for.
+    infos: HashMap<(&'static str, i64), HeroInfo>,
+    asked: Option<((&'static str, i64), f64)>,
+    epoch: u64,
     active: f64,
     stepped: f64,
     info: Loader<HeroInfo>,
@@ -98,10 +102,7 @@ impl State {
     }
 
     fn info_for(&self, t: &Title) -> Option<&HeroInfo> {
-        self.info
-            .data
-            .as_ref()
-            .filter(|i| i.kind == t.kind && i.tmdb == t.tmdb)
+        self.infos.get(&(t.kind.key(), t.tmdb))
     }
 
     /// Loads what the featured card needs and, once the strip has been left alone for a while,
@@ -112,8 +113,18 @@ impl State {
             self.active = now;
             self.stepped = now;
         }
-        self.info.poll(ctx.jobs);
+        if self.info.poll(ctx.jobs)
+            && let Some(d) = self.info.data.clone()
+        {
+            self.infos.insert((d.kind.key(), d.tmdb), d);
+        }
         self.watch.poll(ctx.jobs);
+        // Anything changed on the server may have changed a request: ask again.
+        if ctx.jobs.epoch != self.epoch {
+            self.epoch = ctx.jobs.epoch;
+            self.infos.clear();
+            self.asked = None;
+        }
         if len > 1 && now - self.active > IDLE && now - self.stepped > STEP {
             *column = (*column + 1) % len;
             self.stepped = now;
@@ -123,8 +134,12 @@ impl State {
         }
         let c = ctx.config(ServiceKind::Seerr).clone();
         if let Some(t) = hero.filter(|t| t.tmdb > 0) {
-            let current = self.info_for(t).is_some();
-            if self.info.due(ctx.jobs, now, if current { 60. } else { 0. }) {
+            let key = (t.kind.key(), t.tmdb);
+            let stale = self.asked.is_none_or(|(k, at)| {
+                k != key || (!self.infos.contains_key(&key) && now - at > 15.)
+            });
+            if !self.infos.contains_key(&key) && stale && !self.info.loading() {
+                self.asked = Some((key, now));
                 let (kind, id) = (t.kind, t.tmdb);
                 let c = c.clone();
                 self.info
@@ -200,24 +215,9 @@ impl State {
     }
 }
 
-/// Width of the featured title: wide, but never so wide that no card shows beside it.
-fn hero_width(strip: f32) -> f32 {
+/// Width of a card that is fully open: wide, but never so wide that no card shows beside it.
+fn open_width(strip: f32) -> f32 {
     (strip - CARD_W * 0.5 - GAP).clamp(560., 980.)
-}
-
-/// Where item `n` sits, with the strip scrolled by `offset`.
-fn item_rect(row: Rect, n: usize, offset: f32) -> Rect {
-    let hero = hero_width(row.w);
-    if n == 0 {
-        Rect::new(row.x - offset, row.y, hero, ART_H)
-    } else {
-        let x = row.x + hero + GAP + (n - 1) as f32 * (CARD_W + GAP) - offset;
-        Rect::new(x, row.y, CARD_W, ART_H)
-    }
-}
-
-fn grown(at: Rect, by: f32) -> Rect {
-    Rect::new(at.x - by, at.y - by, at.w + 2. * by, at.h + 2. * by)
 }
 
 /// The wide art of a title, or its poster when TMDB has no backdrop (or it is still loading).
@@ -231,7 +231,8 @@ pub fn backdrop_of(title: &Title) -> Option<&str> {
     title.backdrop.as_deref().or(title.poster.as_deref())
 }
 
-/// Draws the strip and returns the focus ring's target.
+/// Draws the strip. There is no focus ring: the card in view opens up, with its own faint edge,
+/// and the others close, all easing smoothly; the strip scrolls along with them.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     r: &mut Renderer,
@@ -243,75 +244,92 @@ pub fn draw(
     scroll: &mut widgets::Scroll,
     state: &mut State,
     zone: u16,
-) -> Option<(Rect, f32)> {
+) {
     widgets::text(r, rect.x, rect.y, "Popular", H2, Weight::Semibold, TEXT);
-    let row = Rect::new(rect.x, rect.y + 76., rect.w, ART_H);
+    let row = Rect::new(rect.x, rect.y + 64., rect.w, ART_H);
     let column = column.min(items.len().saturating_sub(1));
     if column != state.shown {
         state.shown = column;
-        state.grow = 0.;
+        state.button = 0;
     }
-    state.grow += (if focused { 1. } else { 0. } - state.grow) * 0.28;
-    let (start, end) = {
-        let a = item_rect(row, column, 0.);
-        (a.x - row.x, a.right() - row.x)
-    };
-    scroll.follow(start, end, row.w);
+    // Every card eases towards open (the one in view) or closed, whatever the frame rate.
+    let now = std::time::Instant::now();
+    let dt = state
+        .last_frame
+        .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32())
+        .clamp(0., 0.1);
+    state.last_frame = Some(now);
+    let k = 1. - (-dt * 11.).exp();
+    state.opens.resize(items.len(), 0.);
+    for (n, open) in state.opens.iter_mut().enumerate() {
+        let goal = if n == column { 1. } else { 0. };
+        *open += (goal - *open) * k;
+        if (goal - *open).abs() < 0.002 {
+            *open = goal;
+        }
+    }
+    let wide = open_width(row.w);
+    let width = |open: f32| CARD_W + (wide - CARD_W) * open;
+    // Keep the open card in view; it is placed as if the others were closed.
+    let start = column as f32 * (CARD_W + GAP);
+    scroll.follow(start, start + wide, row.w);
     scroll.step();
-    let offset = scroll.offset;
-    let mut ring = None;
-    r.push_clip(Rect::new(
-        row.x - GROW - 8.,
-        row.y - GROW - 8.,
-        row.w + 2. * GROW + 16.,
-        row.h + 2. * GROW + 16.,
-    ));
+    r.push_clip(Rect::new(row.x - 8., row.y - 8., row.w + 16., row.h + 16.));
+    let mut x = row.x - scroll.offset;
     for (n, (title, tag)) in items.iter().enumerate() {
-        let mut at = item_rect(row, n, offset);
-        if at.right() < row.x - 40. || at.x > row.right() + 40. {
+        let open = state.opens[n];
+        let at = Rect::new(x, row.y, width(open), ART_H);
+        x += at.w + GAP;
+        if at.right() < row.x - 40. {
             continue;
         }
-        let on = focused && n == column;
-        let radius = if n == 0 { HERO_RADIUS } else { CARD_RADIUS };
+        if at.x > row.right() + 40. {
+            break;
+        }
         crate::ui::hit(at, zone, n);
-        if on {
-            at = grown(at, GROW * state.grow);
-            ring = Some((at, radius));
-        }
         let texture = art(ctx, title);
-        if n == 0 {
-            hero(r, ctx, at, title, tag, texture, on, state, zone);
-        } else {
-            card(r, ctx, at, title, texture);
-        }
+        let on = focused && n == column;
+        paint(r, ctx, at, open, title, tag, texture, on, state, zone);
     }
     r.pop_clip();
-    ring
 }
 
-/// A wide card: the art with the name on a fade at the bottom and a faint glass edge.
-fn card(r: &mut Renderer, ctx: &Ctx, at: Rect, title: &Title, texture: Option<Texture>) {
-    match texture {
-        Some(t) => r.image(t, at, CARD_RADIUS, TEXT),
-        None => {
-            r.rounded(at, CARD_RADIUS, PANEL_HI);
-            ctx.icons.draw(
-                r,
-                "film-outline",
-                Rect::new(at.x + at.w / 2. - 32., at.y + 130., 64., 64.),
-                FAINT,
-            );
-        }
+/// A faint glass button: see-through when idle, light when it has focus.
+fn glass_button(
+    r: &mut Renderer,
+    ctx: &Ctx,
+    rect: Rect,
+    icon: &str,
+    label: &str,
+    focused: bool,
+    alpha: f32,
+) {
+    let (fill, ink) = if focused {
+        (TEXT.alpha(0.92 * alpha), BG.alpha(alpha))
+    } else {
+        (TEXT.alpha(0.14 * alpha), TEXT.alpha(alpha))
+    };
+    r.rounded(rect, BUTTON_RADIUS, fill);
+    if !focused {
+        r.border(rect, BUTTON_RADIUS, 1.5, TEXT.alpha(0.16 * alpha));
     }
-    let fade = Rect::new(at.x, at.bottom() - 140., at.w, 140.);
-    r.gradient(fade, CARD_RADIUS, BG.alpha(0.), BG.alpha(0.85));
-    let lines = widgets::wrap(r, &title.title, BODY, Weight::Semibold, at.w - 44., 2);
-    let mut y = at.bottom() - 24. - lines.len() as f32 * 32.;
-    for line in &lines {
-        widgets::text(r, at.x + 22., y, line, BODY, Weight::Semibold, TEXT);
-        y += 32.;
-    }
-    r.border(at, CARD_RADIUS, 2., TEXT.alpha(0.16));
+    let tw = r.measure(label, BODY, Weight::Semibold);
+    let x = rect.x + (rect.w - tw - 40.) / 2.;
+    ctx.icons.draw(
+        r,
+        icon,
+        Rect::new(x, rect.y + rect.h / 2. - 15., 30., 30.),
+        ink,
+    );
+    widgets::text(
+        r,
+        x + 40.,
+        rect.y + rect.h / 2. - 16.,
+        label,
+        BODY,
+        Weight::Semibold,
+        ink,
+    );
 }
 
 fn runtime(minutes: i64) -> String {
@@ -362,13 +380,15 @@ fn request_line(t: &Title, info: Option<&HeroInfo>) -> Vec<(String, Color)> {
     out
 }
 
-/// The featured title. Its art fills the card and fades into the dark base on the left, where
-/// the story sits, so the card takes on the colours of the film.
+/// One card, `open` of the way from a closed card (art and name) to an open one (the story,
+/// its details and the buttons). The art fills a closed card and, as it opens, gives way on the
+/// left to a dark base that it fades into, so the card takes on the colours of the film.
 #[allow(clippy::too_many_arguments)]
-fn hero(
+fn paint(
     r: &mut Renderer,
     ctx: &Ctx,
     at: Rect,
+    open: f32,
     title: &Title,
     tag: &str,
     texture: Option<Texture>,
@@ -377,36 +397,96 @@ fn hero(
     zone: u16,
 ) {
     let info = state.info_for(title);
-    r.rounded(at, HERO_RADIUS, HERO_BASE);
-    let art = Rect::new(at.x + at.w * 0.30, at.y, at.w * 0.70, at.h);
+    r.rounded(at, RADIUS, HERO_BASE);
+    let art = Rect::new(
+        at.x + at.w * 0.30 * open,
+        at.y,
+        at.w * (1. - 0.30 * open),
+        at.h,
+    );
     match texture {
-        Some(t) => r.image(t, art, HERO_RADIUS, TEXT),
-        None => r.rounded(art, HERO_RADIUS, PANEL_HI),
+        Some(t) => r.image(t, art, RADIUS, TEXT),
+        None => {
+            r.rounded(art, RADIUS, PANEL_HI);
+            ctx.icons.draw(
+                r,
+                "film-outline",
+                Rect::new(art.x + art.w / 2. - 32., at.y + 140., 64., 64.),
+                FAINT,
+            );
+        }
     }
-    // Left to right the base melts into the art; a little darkness along the bottom keeps the
+    // Closed: the name on a fade at the bottom.
+    let closed = 1. - open;
+    if closed > 0.01 {
+        r.gradient(
+            Rect::new(at.x, at.bottom() - 150., at.w, 150.),
+            RADIUS,
+            BG.alpha(0.),
+            BG.alpha(0.85 * closed),
+        );
+        widgets::text(
+            r,
+            at.x + 26.,
+            at.bottom() - 112.,
+            tag,
+            SMALL,
+            Weight::Regular,
+            TEXT.alpha(0.7 * closed),
+        );
+        let lines = widgets::wrap(r, &title.title, BODY, Weight::Semibold, at.w - 52., 2);
+        let mut y = at.bottom() - 26. - lines.len() as f32 * 32.;
+        for line in &lines {
+            widgets::text(
+                r,
+                at.x + 26.,
+                y,
+                line,
+                BODY,
+                Weight::Semibold,
+                TEXT.alpha(closed),
+            );
+            y += 32.;
+        }
+    }
+    // Open: the base melts into the art, and a little darkness along the bottom keeps the
     // buttons readable.
-    let melt = Rect::new(art.x - 2., at.y, art.w * 0.7, at.h);
-    r.gradient_h(melt, HERO_RADIUS, HERO_BASE, HERO_BASE.alpha(0.));
-    r.gradient_h(
-        Rect::new(at.x, at.y, at.w * 0.62, at.h),
-        HERO_RADIUS,
-        HERO_BASE.alpha(0.55),
-        HERO_BASE.alpha(0.),
-    );
-    r.gradient(
-        Rect::new(at.x, at.y + at.h * 0.5, at.w, at.h * 0.5),
-        HERO_RADIUS,
-        HERO_BASE.alpha(0.),
-        HERO_BASE.alpha(0.6),
-    );
-    r.border(at, HERO_RADIUS, 2., TEXT.alpha(0.18));
+    if open > 0.01 {
+        let melt = Rect::new(art.x - 2., at.y, art.w * 0.7, at.h);
+        r.gradient_h(melt, RADIUS, HERO_BASE.alpha(open), HERO_BASE.alpha(0.));
+        r.gradient_h(
+            Rect::new(at.x, at.y, at.w * 0.62, at.h),
+            RADIUS,
+            HERO_BASE.alpha(0.55 * open),
+            HERO_BASE.alpha(0.),
+        );
+        r.gradient(
+            Rect::new(at.x, at.y + at.h * 0.5, at.w, at.h * 0.5),
+            RADIUS,
+            HERO_BASE.alpha(0.),
+            HERO_BASE.alpha(0.6 * open),
+        );
+    }
+    let edge = if on && open > 0.5 {
+        0.38
+    } else {
+        0.12 + 0.12 * open
+    };
+    r.border(at, RADIUS, 2., TEXT.alpha(edge));
 
+    // The story shows once the card is mostly open.
+    let a = ((open - 0.55) / 0.45).clamp(0., 1.);
+    if a < 0.02 {
+        return;
+    }
+    r.push_clip(at);
     let x = at.x + 36.;
-    let w = at.w * 0.58;
+    let w = open_width(at.w * 2.).min(at.w) * 0.58;
     let kind = match title.kind {
         MediaType::Movie => "Movies",
         MediaType::Tv => "Series",
     };
+    let ink = |c: Color| c.alpha(c.3 * a);
     widgets::text(
         r,
         x,
@@ -414,7 +494,7 @@ fn hero(
         &format!("{tag} {kind}"),
         SMALL,
         Weight::Regular,
-        MUTED,
+        ink(MUTED),
     );
     widgets::fitted(
         r,
@@ -423,11 +503,11 @@ fn hero(
         &title.title,
         TITLE,
         Weight::Semibold,
-        TEXT,
+        ink(TEXT),
         w,
     );
 
-    // Year, category, duration and age rating, then the critics' score with a dot in its colour.
+    // Year, category, duration and age rating, then the critics' score.
     let mut meta = vec![title.year.clone()];
     if let Some(i) = info {
         let genres: Vec<&str> = i.genres.iter().take(2).map(String::as_str).collect();
@@ -453,7 +533,7 @@ fn hero(
             &line,
             SMALL,
             Weight::Regular,
-            MUTED,
+            ink(MUTED),
             room,
         );
         mx += r.measure(&line, SMALL, Weight::Regular).min(room) + 20.;
@@ -475,7 +555,7 @@ fn hero(
         } else {
             FAINT
         };
-        r.rounded(Rect::new(mx, at.y + 134., 14., 14.), 7., dot);
+        r.rounded(Rect::new(mx, at.y + 134., 14., 14.), 7., ink(dot));
         widgets::text(
             r,
             mx + 24.,
@@ -483,7 +563,7 @@ fn hero(
             &label,
             SMALL,
             Weight::Regular,
-            MUTED,
+            ink(MUTED),
         );
     }
 
@@ -494,10 +574,10 @@ fn hero(
         let mut px = x;
         for (k, (text, color)) in parts.iter().enumerate() {
             if k > 0 {
-                widgets::text(r, px, y, "\u{b7}", SMALL, Weight::Regular, FAINT);
+                widgets::text(r, px, y, "\u{b7}", SMALL, Weight::Regular, ink(FAINT));
                 px += 24.;
             }
-            widgets::text(r, px, y, text, SMALL, Weight::Regular, *color);
+            widgets::text(r, px, y, text, SMALL, Weight::Regular, ink(*color));
             px += r.measure(text, SMALL, Weight::Regular) + 14.;
         }
         y += 40.;
@@ -514,19 +594,17 @@ fn hero(
             line,
             SMALL,
             Weight::Regular,
-            TEXT.alpha(0.8),
+            TEXT.alpha(0.8 * a),
         );
     }
 
-    // The buttons.
     let status = info.map_or(title.status, |i| i.status);
     let (icon, label) = match status {
         2 | 3 => ("time-outline", "Requested"),
         4 | 5 => ("checkmark-circle-outline", "Available"),
         _ => ("add-circle-outline", "Request title"),
     };
-    let watching = state.on_watchlist(title);
-    let (wicon, wlabel) = if watching {
+    let (wicon, wlabel) = if state.on_watchlist(title) {
         ("bookmark", "On watchlist")
     } else {
         ("bookmark-outline", "Add to watchlist")
@@ -538,10 +616,13 @@ fn hero(
         widgets::button_width(r, wicon, wlabel),
         64.,
     );
-    widgets::button(r, ctx.icons, b1, icon, label, on && state.button == 0);
-    widgets::button(r, ctx.icons, b2, wicon, wlabel, on && state.button == 1);
-    crate::ui::hit(b1, zone, BUTTON_HIT);
-    crate::ui::hit(b2, zone, BUTTON_HIT + 1);
+    glass_button(r, ctx, b1, icon, label, on && state.button == 0, a);
+    glass_button(r, ctx, b2, wicon, wlabel, on && state.button == 1, a);
+    if open > 0.9 {
+        crate::ui::hit(b1, zone, BUTTON_HIT);
+        crate::ui::hit(b2, zone, BUTTON_HIT + 1);
+    }
+    r.pop_clip();
 }
 
 #[cfg(test)]
