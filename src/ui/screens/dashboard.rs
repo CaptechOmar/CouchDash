@@ -2,13 +2,14 @@
 use super::common::{arr_poster, public_poster};
 use super::dash_cards::Services;
 use super::online::{Online, Row, open_title};
+use super::popular;
 use super::radarr::MovieDetail;
 use super::sabnzbd::{chart, options_menu};
 use super::seerr::request_menu;
 use super::sonarr::SeriesDetail;
 use crate::core::config::ServiceKind;
 use crate::domain::arr::{self, Arr};
-use crate::domain::discover::{AniList, TmdbList};
+use crate::domain::discover::{AniList, Title, TmdbList};
 use crate::domain::radarr;
 use crate::domain::sabnzbd::{self, Queue, ServerStats};
 use crate::domain::seerr::MediaType;
@@ -28,6 +29,8 @@ use crate::ui::{
 enum Card {
     /// Search bar and shortcut buttons.
     Quick,
+    /// Trending and popular titles in one strip.
+    Popular,
     Airing,
     Recent,
     Coming,
@@ -41,7 +44,8 @@ enum Card {
 
 impl Card {
     /// The default order; the user can move and hide cards (Setup cards always come last).
-    const DEFAULT: [Card; 22] = [
+    const DEFAULT: [Card; 23] = [
+        Card::Popular,
         Card::Quick,
         Card::Service(ServiceKind::Sabnzbd),
         Card::Service(ServiceKind::Pihole),
@@ -69,6 +73,7 @@ impl Card {
     fn key(self) -> &'static str {
         match self {
             Card::Quick => "quick",
+            Card::Popular => "highlights",
             Card::Airing => "airing",
             Card::Recent => "recent",
             Card::Coming => "coming",
@@ -90,6 +95,7 @@ impl Card {
     fn label(self) -> &'static str {
         match self {
             Card::Quick => "Search and shortcuts",
+            Card::Popular => "Popular",
             Card::Airing => "Airing next",
             Card::Recent => "Recently downloaded",
             Card::Coming => "Coming soon",
@@ -111,7 +117,8 @@ impl Card {
     fn is_row(self) -> bool {
         matches!(
             self,
-            Card::Airing
+            Card::Popular
+                | Card::Airing
                 | Card::Recent
                 | Card::Requests
                 | Card::Coming
@@ -193,6 +200,7 @@ impl Dashboard {
             .into_iter()
             .filter(|card| match card {
                 Card::Quick => true,
+                Card::Popular => Online::available(popular::SOURCES[0], ctx),
                 Card::Airing => has(ServiceKind::Sonarr),
                 Card::Recent => arr,
                 Card::Coming | Card::Missing => has(ServiceKind::Radarr),
@@ -204,10 +212,13 @@ impl Dashboard {
             .collect();
         let order = &ctx.settings.dashboard_order;
         cards.sort_by_key(|card| {
-            order
-                .iter()
-                .position(|k| k == card.key())
-                .unwrap_or(order.len() + Card::DEFAULT.iter().position(|c| c == card).unwrap_or(0))
+            let default = Card::DEFAULT.iter().position(|c| c == card).unwrap_or(0);
+            match order.iter().position(|k| k == card.key()) {
+                Some(n) => n as i64,
+                // The Popular strip belongs at the top until the user moves it.
+                None if *card == Card::Popular => -1,
+                None => (order.len() + default) as i64,
+            }
         });
         cards
     }
@@ -266,12 +277,22 @@ impl Dashboard {
             Card::Coming => self.coming.data.as_ref().map_or(0, Vec::len),
             Card::Missing => self.missing().len(),
             Card::Online(row) => self.online.titles(row).len(),
+            Card::Popular => self.popular().len(),
             // The search bar, then the buttons.
             // The search bar, the buttons, then Customise.
             Card::Quick => Self::quick_buttons(ctx).len() + 2,
             Card::Service(_) => 1,
             _ => 0,
         }
+    }
+
+    /// The Popular strip: trending and popular titles, each once.
+    fn popular(&self) -> Vec<(&Title, &'static str)> {
+        let lists: Vec<Vec<&Title>> = popular::SOURCES
+            .iter()
+            .map(|row| self.online.titles(*row))
+            .collect();
+        popular::merge(&lists)
     }
 
     fn missing(&self) -> Vec<&radarr::Movie> {
@@ -456,6 +477,7 @@ fn card_height(card: Card) -> f32 {
         Card::Service(ServiceKind::Dashdot) => 350.,
         Card::Service(_) => 330.,
         Card::Quick => 236.,
+        Card::Popular => 400.,
         Card::Airing
         | Card::Recent
         | Card::Requests
@@ -737,14 +759,15 @@ impl Screen for Dashboard {
         super::pihole::load(ctx, &mut self.pihole, 30.);
         self.coming.poll(ctx.jobs);
         // Only rows shown on the dashboard are fetched.
-        let wanted: Vec<Row> = self
-            .cards(ctx)
-            .into_iter()
-            .filter_map(|c| match c {
-                Card::Online(row) => Some(row),
-                _ => None,
-            })
-            .collect();
+        let mut wanted: Vec<Row> = Vec::new();
+        for card in self.cards(ctx) {
+            match card {
+                Card::Online(row) => wanted.push(row),
+                Card::Popular => wanted.extend(popular::SOURCES),
+                _ => {}
+            }
+        }
+        wanted.dedup();
         self.online.update(ctx, &wanted);
         let services: Vec<ServiceKind> = self
             .cards(ctx)
@@ -925,6 +948,10 @@ impl Screen for Dashboard {
                         Some(t) => open_title(ctx, t),
                         None => Action::None,
                     },
+                    Card::Popular => match self.popular().get(index) {
+                        Some((t, _)) => open_title(ctx, t),
+                        None => Action::None,
+                    },
                     Card::Service(kind) => Action::Go(match kind {
                         ServiceKind::Sabnzbd => Section::Sabnzbd,
                         ServiceKind::Pihole => Section::Pihole,
@@ -1081,6 +1108,61 @@ impl Screen for Dashboard {
                         if on { BG } else { TEXT },
                     );
                     crate::ui::hit(b, crate::ui::zone::ROWS + i as u16, n);
+                    continue;
+                }
+                Card::Popular => {
+                    let slot = i.min(SLOTS - 1);
+                    let mut scroll = std::mem::take(&mut self.row_scroll[slot]);
+                    let (ring, empty) = {
+                        let items = self.popular();
+                        if items.is_empty() {
+                            (None, true)
+                        } else {
+                            let ring = popular::draw(
+                                r,
+                                ctx,
+                                rect,
+                                &items,
+                                column,
+                                focused,
+                                &mut scroll,
+                                crate::ui::zone::ROWS + i as u16,
+                            );
+                            (ring, false)
+                        }
+                    };
+                    self.row_scroll[slot] = scroll;
+                    if empty {
+                        widgets::text(r, rect.x, rect.y, "Popular", H2, Weight::Semibold, TEXT);
+                        let at = Rect::new(rect.x, rect.y + 62., rect.w, 200.);
+                        let loading = popular::SOURCES.iter().any(|row| self.online.loading(*row));
+                        let error = popular::SOURCES
+                            .iter()
+                            .find_map(|row| self.online.error(*row));
+                        if !widgets::status(
+                            r,
+                            ctx.icons,
+                            at.x,
+                            at.y,
+                            loading,
+                            error.as_deref(),
+                            false,
+                        ) {
+                            widgets::empty(
+                                r,
+                                ctx.icons,
+                                at.x,
+                                at.y,
+                                "checkmark-circle-outline",
+                                "Nothing new here: you have them all",
+                            );
+                        }
+                        if focused {
+                            ring_target = Some((rect, RADIUS));
+                        }
+                    } else if ring.is_some() {
+                        ring_target = ring;
+                    }
                     continue;
                 }
                 Card::Airing
