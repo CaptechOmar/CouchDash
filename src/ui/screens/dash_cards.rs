@@ -291,6 +291,12 @@ impl Services {
                 self.qbittorrent.data.is_some(),
             ),
         };
+        if kind == ServiceKind::Adguard
+            && let Some(o) = &self.adguard.data
+        {
+            adguard_card(r, ctx, rect, o);
+            return;
+        }
         let title = self.title(kind);
         let body = widgets::card(r, ctx.icons, rect, icon, from, &title);
         if ready {
@@ -566,5 +572,145 @@ impl Services {
                 }
             }
         }
+    }
+}
+
+/// 1 234 567 as "1.2M", 31 800 as "31.8K", 640 as "640".
+fn short(n: i64) -> String {
+    match n {
+        1_000_000.. => format!("{:.1}M", n as f64 / 1e6),
+        10_000.. => format!("{:.1}K", n as f64 / 1e3),
+        1_000.. => format!("{:.2}K", n as f64 / 1e3),
+        _ => n.to_string(),
+    }
+}
+
+/// The AdGuard Home card: frosted glass over the page, the status badge, the two counts with
+/// their colour keys, the blocked share as a ring, and a smooth history of queries and blocks.
+fn adguard_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &adguard::Overview) {
+    let s = &o.summary;
+    r.rounded(rect, RADIUS, BG.alpha(0.42));
+    r.gradient(rect, RADIUS, TEXT.alpha(0.1), TEXT.alpha(0.03));
+    r.border(rect, RADIUS, 2., TEXT.alpha(0.16));
+
+    // Header: icon, name and the badge on the right.
+    ctx.icons.draw(
+        r,
+        "shield-checkmark-outline",
+        Rect::new(rect.x + 30., rect.y + 24., 40., 40.),
+        TEXT,
+    );
+    widgets::text(
+        r,
+        rect.x + 86.,
+        rect.y + 28.,
+        "AdGuard Home",
+        H2,
+        Weight::Semibold,
+        TEXT,
+    );
+    let (label, color) = match (s.enabled, s.resume_in) {
+        (true, _) => ("PROTECTED", ACCENT),
+        (false, Some(_)) => ("PAUSED", ORANGE),
+        (false, None) => ("OFF", RED),
+    };
+    let tw = r.measure(label, SMALL, Weight::Semibold);
+    let badge = Rect::new(rect.right() - 30. - tw - 74., rect.y + 22., tw + 74., 48.);
+    r.rounded(badge, 14., color.alpha(0.16));
+    ctx.icons.draw(
+        r,
+        "shield-checkmark-outline",
+        Rect::new(badge.x + 14., badge.y + 10., 28., 28.),
+        color,
+    );
+    widgets::text(
+        r,
+        badge.x + 52.,
+        badge.y + 11.,
+        label,
+        SMALL,
+        Weight::Semibold,
+        color,
+    );
+
+    // The counts, each with the colour of its line below, and the share as a ring.
+    let y = rect.y + 98.;
+    let col = ((rect.w - 60.) * 0.3).min(260.);
+    for (n, (value, name, key)) in [
+        (short(s.queries), "Queries", DASH_GREEN),
+        (short(s.blocked), "Blocked", DASH_MEMORY),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let x = rect.x + 30. + n as f32 * col;
+        widgets::text(r, x, y, value, TITLE, Weight::Semibold, TEXT);
+        r.rounded(Rect::new(x, y + 66., 16., 16.), 8., *key);
+        widgets::text(r, x + 28., y + 56., name, BODY, Weight::Regular, MUTED);
+    }
+    let centre = (rect.right() - 30. - 52., y + 48.);
+    stats::donut(r, centre, 48., 10., &[(s.percent / 100., DASH_MEMORY)]);
+    let pct = format!("{:.1}%", s.percent);
+    let pw = r.measure(&pct, SMALL, Weight::Semibold);
+    widgets::text(
+        r,
+        centre.0 - pw / 2.,
+        centre.1 - 14.,
+        &pct,
+        SMALL,
+        Weight::Semibold,
+        TEXT,
+    );
+
+    // History, smooth and without grid lines; the hours (or days) run along the bottom.
+    let chart = Rect::new(
+        rect.x + 30.,
+        y + 112.,
+        rect.w - 60.,
+        (rect.bottom() - y - 112. - 66.).max(60.),
+    );
+    let top = o.history.iter().map(|h| h.0).max().unwrap_or(1).max(1) as f64;
+    let queries: Vec<f64> = o.history.iter().map(|h| h.0 as f64 / top).collect();
+    let blocked: Vec<f64> = o.history.iter().map(|h| h.1 as f64 / top).collect();
+    stats::smooth_line(r, chart, &queries, 0., DASH_GREEN, 1., true, false);
+    stats::smooth_line(r, chart, &blocked, 0., DASH_MEMORY, 1., true, false);
+    let n = o.history.len();
+    if n > 1 {
+        let hour = i64::from(format::now().hour());
+        for k in 0..4 {
+            let at = k * (n - 1) / 3;
+            let text = if o.hourly {
+                format!("{:02}:00", (hour - (n - 1 - at) as i64).rem_euclid(24))
+            } else if at == n - 1 {
+                "Today".to_owned()
+            } else {
+                format!("{}d ago", n - 1 - at)
+            };
+            let w = r.measure(&text, SMALL, Weight::Regular);
+            let x = chart.x + chart.w * at as f32 / (n - 1) as f32;
+            let x = (x - w / 2.).clamp(chart.x, chart.right() - w);
+            widgets::text(
+                r,
+                x,
+                chart.bottom() + 14.,
+                &text,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod short_tests {
+    use super::short;
+
+    #[test]
+    fn counts_are_shortened() {
+        assert_eq!(short(640), "640");
+        assert_eq!(short(1_234), "1.23K");
+        assert_eq!(short(31_800), "31.8K");
+        assert_eq!(short(2_500_000), "2.5M");
     }
 }

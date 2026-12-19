@@ -294,7 +294,9 @@ pub fn draw(
     r.pop_clip();
 }
 
-/// A faint glass button: see-through when idle, light when it has focus.
+/// A frosted-glass button: a blurred window onto the card's art with a light tint when idle,
+/// solid light when it has focus. `frost` is the blurred art and the frame it was fitted to.
+#[allow(clippy::too_many_arguments)]
 fn glass_button(
     r: &mut Renderer,
     ctx: &Ctx,
@@ -303,12 +305,19 @@ fn glass_button(
     label: &str,
     focused: bool,
     alpha: f32,
+    frost: Option<(Texture, Rect)>,
 ) {
     let (fill, ink) = if focused {
         (TEXT.alpha(0.92 * alpha), BG.alpha(alpha))
     } else {
-        (TEXT.alpha(0.14 * alpha), TEXT.alpha(alpha))
+        (TEXT.alpha(0.12 * alpha), TEXT.alpha(alpha))
     };
+    if !focused {
+        r.rounded(rect, BUTTON_RADIUS, BG.alpha(0.35 * alpha));
+        if let Some((t, frame)) = frost {
+            r.image_part(t, frame, rect, BUTTON_RADIUS, TEXT.alpha(0.75 * alpha));
+        }
+    }
     r.rounded(rect, BUTTON_RADIUS, fill);
     if !focused {
         r.border(rect, BUTTON_RADIUS, 1.5, TEXT.alpha(0.16 * alpha));
@@ -386,7 +395,7 @@ fn request_line(t: &Title, info: Option<&HeroInfo>) -> Vec<(String, Color)> {
 #[allow(clippy::too_many_arguments)]
 fn paint(
     r: &mut Renderer,
-    ctx: &Ctx,
+    ctx: &mut Ctx,
     at: Rect,
     open: f32,
     title: &Title,
@@ -549,33 +558,38 @@ fn paint(
         );
         mx += r.measure(&line, SMALL, Weight::Regular).min(room) + 20.;
     }
-    let score = match info.and_then(|i| i.rotten) {
-        Some(rt) => Some((rt as f32, format!("{rt}% Rotten Tomatoes"), 60.)),
-        None if title.rating > 0. => Some((
-            title.rating as f32 * 10.,
-            format!("{:.0}% Rating", title.rating * 10.),
-            70.,
-        )),
-        None => None,
-    };
-    if let Some((value, label, good)) = score {
-        let dot = if value >= good {
-            RED
-        } else if value >= 40. {
-            DASH_YELLOW
-        } else {
-            FAINT
-        };
-        r.rounded(Rect::new(mx, at.y + 134., 14., 14.), 7., ink(dot));
-        widgets::text(
-            r,
-            mx + 24.,
-            at.y + 124.,
-            &label,
-            SMALL,
-            Weight::Regular,
-            ink(MUTED),
-        );
+    // The critics' score from Rotten Tomatoes (with its tomato), else TMDB's audience score.
+    match (info.and_then(|i| i.rotten), title.rating) {
+        (Some(rt), _) => {
+            ctx.icons.draw(
+                r,
+                "rotten-tomatoes",
+                Rect::new(mx, at.y + 121., 30., 30.),
+                Color(1., 1., 1., a),
+            );
+            widgets::text(
+                r,
+                mx + 40.,
+                at.y + 124.,
+                &format!("{rt}%"),
+                SMALL,
+                Weight::Semibold,
+                ink(TEXT),
+            );
+        }
+        (None, rating) if rating > 0. => {
+            let label = format!("{:.0}% Rating", rating * 10.);
+            widgets::text(
+                r,
+                mx,
+                at.y + 124.,
+                &label,
+                SMALL,
+                Weight::Regular,
+                ink(MUTED),
+            );
+        }
+        _ => {}
     }
 
     // Whether it has been requested, approved, sent on.
@@ -613,12 +627,12 @@ fn paint(
     let (icon, label) = match status {
         2 | 3 => ("time-outline", "Requested"),
         4 | 5 => ("checkmark-circle-outline", "Available"),
-        _ => ("add-circle-outline", "Request title"),
+        _ => ("request", "Request title"),
     };
     let (wicon, wlabel) = if state.on_watchlist(title) {
-        ("bookmark", "On watchlist")
+        ("watchlist", "On watchlist")
     } else {
-        ("bookmark-outline", "Add to watchlist")
+        ("watchlist", "Add to watchlist")
     };
     let b1 = Rect::new(x, top, widgets::button_width(r, icon, label), 64.);
     let b2 = Rect::new(
@@ -627,8 +641,9 @@ fn paint(
         widgets::button_width(r, wicon, wlabel),
         64.,
     );
-    glass_button(r, ctx, b1, icon, label, on && state.button == 0, a);
-    glass_button(r, ctx, b2, wicon, wlabel, on && state.button == 1, a);
+    let frost = soft_art(ctx, backdrop_of(title)).map(|t| (t, art));
+    glass_button(r, ctx, b1, icon, label, on && state.button == 0, a, frost);
+    glass_button(r, ctx, b2, wicon, wlabel, on && state.button == 1, a, frost);
     if open > 0.9 {
         crate::ui::hit(b1, zone, BUTTON_HIT);
         crate::ui::hit(b2, zone, BUTTON_HIT + 1);

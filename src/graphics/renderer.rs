@@ -410,6 +410,88 @@ impl Renderer {
         );
     }
 
+    /// One quad with free corners (physical pixels) and a colour per corner, for lines.
+    fn free_quad(&mut self, c: [(f32, f32); 4], colors: [Color; 4]) {
+        let id = self.white.id;
+        self.bind(id);
+        for ((x, y), col) in c.into_iter().zip(colors) {
+            // A huge half size puts every pixel well inside the shape, so only the colours
+            // decide how the quad looks.
+            self.verts.extend_from_slice(&[
+                x, y, 0., 0., col.0, col.1, col.2, col.3, 0., 0., 4000., 4000., 0., 0., 0.,
+            ]);
+        }
+    }
+
+    /// A smooth anti-aliased line through `pts` (logical pixels), `width` thick. Joins are
+    /// mitred, so a finely sampled curve has no gaps or steps.
+    pub fn polyline(&mut self, pts: &[(f32, f32)], width: f32, color: Color) {
+        if pts.len() < 2 {
+            return;
+        }
+        let s = self.scale;
+        let p: Vec<(f32, f32)> = pts
+            .iter()
+            .map(|(x, y)| (x * s + self.shift.0, y * s + self.shift.1))
+            .collect();
+        let normal = |a: (f32, f32), b: (f32, f32)| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l = (dx * dx + dy * dy).sqrt().max(1e-4);
+            (-dy / l, dx / l)
+        };
+        let last = p.len() - 1;
+        let normals: Vec<(f32, f32)> = (0..p.len())
+            .map(|i| {
+                if i == 0 {
+                    return normal(p[0], p[1]);
+                }
+                if i == last {
+                    return normal(p[i - 1], p[i]);
+                }
+                let (a, b) = (normal(p[i - 1], p[i]), normal(p[i], p[i + 1]));
+                let m = (a.0 + b.0, a.1 + b.1);
+                let l = (m.0 * m.0 + m.1 * m.1).sqrt();
+                if l < 1e-3 {
+                    return a;
+                }
+                let m = (m.0 / l, m.1 / l);
+                // Longer across a bend so the line keeps its thickness.
+                let k = 1. / (m.0 * a.0 + m.1 * a.1).max(0.5);
+                (m.0 * k, m.1 * k)
+            })
+            .collect();
+        let half = (width * s / 2. - 0.5).max(0.5);
+        let feather = 1.2;
+        let clear = color.alpha(0.);
+        let at = |i: usize, d: f32| (p[i].0 + normals[i].0 * d, p[i].1 + normals[i].1 * d);
+        for i in 0..last {
+            let j = i + 1;
+            // Left fringe, the solid middle, right fringe.
+            self.free_quad(
+                [
+                    at(i, -half - feather),
+                    at(j, -half - feather),
+                    at(j, -half),
+                    at(i, -half),
+                ],
+                [clear, clear, color, color],
+            );
+            self.free_quad(
+                [at(i, -half), at(j, -half), at(j, half), at(i, half)],
+                [color; 4],
+            );
+            self.free_quad(
+                [
+                    at(i, half),
+                    at(j, half),
+                    at(j, half + feather),
+                    at(i, half + feather),
+                ],
+                [color, color, clear, clear],
+            );
+        }
+    }
+
     /// A left-to-right gradient.
     pub fn gradient_h(&mut self, r: Rect, radius: f32, left: Color, right: Color) {
         let p = self.phys(r);
@@ -439,19 +521,46 @@ impl Renderer {
         );
     }
 
-    /// Draws a texture into `r`, cropping it to cover the rectangle without stretching.
-    pub fn image(&mut self, texture: Texture, r: Rect, radius: f32, tint: Color) {
+    /// The part of `texture` that cover-fits `r`, in texture coordinates.
+    fn cover(texture: Texture, r: Rect) -> Rect {
         let (tw, th) = (texture.width.max(1) as f32, texture.height.max(1) as f32);
         let target = r.w / r.h.max(1.);
         let source = tw / th;
-        let uv = if source > target {
+        if source > target {
             let w = target / source;
             Rect::new((1. - w) / 2., 0., w, 1.)
         } else {
             let h = source / target;
             Rect::new(0., (1. - h) / 2., 1., h)
-        };
+        }
+    }
+
+    /// Draws a texture into `r`, cropping it to cover the rectangle without stretching.
+    pub fn image(&mut self, texture: Texture, r: Rect, radius: f32, tint: Color) {
+        let uv = Self::cover(texture, r);
         let p = self.phys(r);
+        self.quad(texture.id, p, uv, tint, tint, radius * self.scale, 0.);
+    }
+
+    /// Draws only `part` of what [`Renderer::image`] would draw into `frame`: a window onto the
+    /// picture, for frosted glass over it (use a blurred copy of the picture).
+    pub fn image_part(
+        &mut self,
+        texture: Texture,
+        frame: Rect,
+        part: Rect,
+        radius: f32,
+        tint: Color,
+    ) {
+        let all = Self::cover(texture, frame);
+        let (fx, fy) = ((part.x - frame.x) / frame.w, (part.y - frame.y) / frame.h);
+        let uv = Rect::new(
+            all.x + all.w * fx,
+            all.y + all.h * fy,
+            all.w * part.w / frame.w,
+            all.h * part.h / frame.h,
+        );
+        let p = self.phys(part);
         self.quad(texture.id, p, uv, tint, tint, radius * self.scale, 0.);
     }
 

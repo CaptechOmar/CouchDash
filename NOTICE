@@ -26,6 +26,14 @@ Data sources and trademarks:
   https://www.themoviedb.org/about/logos-attribution, used only for this
   attribution. It is TMDB's trademark and is not covered by this project's
   license.
+- Rotten Tomatoes: the critics' score on the dashboard's featured card comes from
+  Seerr. The tomato (assets/rotten-tomatoes.svg, rendered to
+  assets/ui-icons/rotten-tomatoes.png) is the Rotten Tomatoes logo supplied by
+  the project owner, used only to label that score. It is a trademark of
+  Fandango/Rotten Tomatoes and is not covered by this project's license.
+- The request and watchlist icons (assets/ui-icons/request.png and
+  watchlist.png) were supplied by the project owner; their original source and
+  license are to be confirmed.
 - TVmaze: TV schedule data from https://www.tvmaze.com, licensed
   CC BY-SA 4.0.
 - AniList: anime data from https://anilist.co.

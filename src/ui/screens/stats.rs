@@ -329,7 +329,7 @@ pub fn smooth_line(
         .collect();
     let curve = smooth_points(&pts, 2.);
     for pair in curve.windows(2) {
-        let ((x, y), (_, next)) = (pair[0], pair[1]);
+        let (x, y) = pair[0];
         if fill {
             // Columns snap to whole pixels and meet exactly, so the fill has no seams.
             let (left, right) = (x.round(), pair[1].0.round());
@@ -343,9 +343,8 @@ pub fn smooth_line(
                 );
             }
         }
-        let (a, b) = (y.min(next), y.max(next));
-        r.fill(Rect::new(x, a - 1.5, 2., b - a + 3.), color);
     }
+    r.polyline(&curve, 3.5, color);
     if dots {
         for (x, y) in &pts {
             r.rounded(Rect::new(x - 5., y - 5., 10., 10.), 5., color);

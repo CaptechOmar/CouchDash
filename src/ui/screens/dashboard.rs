@@ -896,9 +896,7 @@ impl Screen for Dashboard {
                 self.focus = pair_move(&cards, self.focus, key == Key::Right).unwrap_or(self.focus);
             }
             // On the featured title, left and right first move between its two buttons.
-            Key::Right
-                if card == Card::Popular && *column == 0 && seerr_on && self.pop.button == 0 =>
-            {
+            Key::Right if card == Card::Popular && seerr_on && self.pop.button == 0 => {
                 self.pop.button = 1;
             }
             Key::Left if card == Card::Popular && self.pop.button == 1 => {
