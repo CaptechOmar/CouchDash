@@ -61,13 +61,13 @@ Everything talks to your own servers over your home network. Only the optional o
 ## Installing
 
 1. Make sure your TV is rooted and has the Homebrew Channel installed.
-2. Download `app.brewdash.soda_<version>_arm.ipk` from the releases page (or build it yourself, see [Building from source](#building-from-source)).
+2. Download `tv.captechomar.couchdash_<version>_arm.ipk` from the releases page (or build it yourself, see [Building from source](#building-from-source)).
 3. Install it in one of these ways:
    - **Homebrew Channel:** copy the `.ipk` to a USB stick or a web server on your network and install it from the Homebrew Channel.
    - **SSH:** copy it to the TV and install it with `luna-send`:
      ```sh
-     scp -O app.brewdash.soda_<version>_arm.ipk root@<tv-address>:/tmp/brewdash.ipk
-     ssh root@<tv-address> "luna-send -i luna://com.webos.appInstallService/dev/install '{\"id\":\"app.brewdash.soda\",\"ipkUrl\":\"/tmp/brewdash.ipk\",\"subscribe\":true}'"
+     scp -O tv.captechomar.couchdash_<version>_arm.ipk root@<tv-address>:/tmp/brewdash.ipk
+     ssh root@<tv-address> "luna-send -i luna://com.webos.appInstallService/dev/install '{\"id\":\"tv.captechomar.couchdash\",\"ipkUrl\":\"/tmp/brewdash.ipk\",\"subscribe\":true}'"
      ```
 4. Open **BrewDash** from the TV's app list.
 

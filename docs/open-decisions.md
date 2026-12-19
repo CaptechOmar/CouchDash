@@ -58,7 +58,7 @@ Nothing at the moment.
 - The Homebrew Channel accepting `apps.json` from a GitHub release URL as a repository (the format follows the official repository's `apps.json`, but this has not been tried on a TV).
 - dashdot, MySpeed and qBittorrent against real servers: their answers were written from the projects' source and API docs and tested against mocks only.
 - Opening a site: BrewDash asks webOS to start its browser with `luna-send-pub` (then `luna-send`). Whether a Homebrew app may do that without root is untested.
-- Settings are stored in `/media/developer/app.brewdash.soda/settings.json`, falling back to other writable folders. Confirm they survive an app update.
+- Settings are stored in `/media/developer/tv.captechomar.couchdash/settings.json`, falling back to other writable folders. Confirm they survive an app update.
 - Whether the colour keys arrive as webOS scancodes 403–406, and that holding OK feels right.
 - Pointer coordinates line up with the drawn targets on the TV's resolution.
 - Performance with large libraries: posters load on demand, 4 at a time.

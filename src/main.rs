@@ -41,7 +41,7 @@ fn parse_key(name: &str) -> Option<Key> {
 }
 
 /// Parses the command line. When webOS starts an app it passes launch data as a JSON object
-/// in the first argument (for example `{"@system_native_app":true,"nid":"app.brewdash.soda"}`);
+/// in the first argument (for example `{"@system_native_app":true,"nid":"tv.captechomar.couchdash"}`);
 /// that is not an option and must never stop the app from starting.
 fn parse_options(argv: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let mut options = Options {
@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn webos_launch_data_does_not_stop_the_app() {
-        let argv = [r#"{"@system_native_app":true,"nid":"app.brewdash.soda"}"#.to_owned()];
+        let argv = [r#"{"@system_native_app":true,"nid":"tv.captechomar.couchdash"}"#.to_owned()];
         let options = parse_options(argv).expect("webOS launch data must be accepted");
         assert_eq!(options.frames, None);
         let argv = [

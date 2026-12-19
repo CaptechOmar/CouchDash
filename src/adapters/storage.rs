@@ -5,7 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const APP_ID: &str = "app.brewdash.soda";
+pub const APP_ID: &str = "tv.captechomar.couchdash";
+/// The id this app had before it moved to its own, so the settings can follow it.
+const LEGACY_ID: &str = "app.brewdash.soda";
 const FILE: &str = "settings.json";
 
 pub struct Storage {
@@ -42,9 +44,34 @@ impl Storage {
         }
         candidates.push(std::env::temp_dir().join(APP_ID));
         let dir = choose(&candidates).unwrap_or_else(std::env::temp_dir);
-        Self {
+        let storage = Self {
             path: dir.join(FILE),
+        };
+        if webos && !storage.path.is_file() {
+            // First start under the new id: take the settings of the old one along.
+            for old in [
+                PathBuf::from("/media/developer").join(LEGACY_ID),
+                PathBuf::from("/media/developer/temp").join(LEGACY_ID),
+                PathBuf::from("/media/internal").join(format!(".{LEGACY_ID}")),
+            ] {
+                if storage.import(&old.join(FILE)) {
+                    break;
+                }
+            }
         }
+        storage
+    }
+
+    /// Copies a settings file written by an earlier id, through the usual owner-only write.
+    /// Returns false when there is nothing readable to copy.
+    fn import(&self, old: &Path) -> bool {
+        let Ok(bytes) = std::fs::read(old) else {
+            return false;
+        };
+        let Ok(settings) = serde_json::from_slice::<Settings>(&bytes) else {
+            return false;
+        };
+        self.save(&settings).is_ok()
     }
 
     pub fn path(&self) -> &Path {
@@ -125,6 +152,24 @@ mod tests {
             Some(usable),
             "existing settings win"
         );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn imports_settings_from_an_older_id_once() {
+        let base = std::env::temp_dir().join(format!("brewdash-import-{}", std::process::id()));
+        let old = Storage {
+            path: base.join("old").join(FILE),
+        };
+        let mut settings = Settings::default();
+        settings.radarr.host = "192.168.1.20".into();
+        old.save(&settings).unwrap();
+        let new = Storage {
+            path: base.join("new").join(FILE),
+        };
+        assert!(!new.import(&base.join("missing").join(FILE)));
+        assert!(new.import(old.path()));
+        assert_eq!(new.load().radarr.host, "192.168.1.20");
         let _ = std::fs::remove_dir_all(base);
     }
 

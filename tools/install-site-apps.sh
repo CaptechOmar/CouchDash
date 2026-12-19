@@ -8,7 +8,7 @@ ROOT=$(dirname "$(dirname "$(realpath "$0")")")
 : "${BREWDASH_TV_SSH:?Set BREWDASH_TV_SSH to the TV's SSH host}"
 WORK=$ROOT/.build/site-apps
 rm -rf "$WORK" && mkdir -p "$WORK"
-ssh "$BREWDASH_TV_SSH" 'cat /media/developer/temp/app.brewdash.soda/settings.json' > "$WORK/settings.json" \
+ssh "$BREWDASH_TV_SSH" 'cat /media/developer/temp/tv.captechomar.couchdash/settings.json' > "$WORK/settings.json" \
   || { echo "Could not read BrewDash's settings from the TV (open BrewDash once first)." >&2; exit 1; }
 node "$ROOT/tools/site-apps.mjs" "$WORK/settings.json" "$WORK/ipk"
 for IPK in "$WORK"/ipk/*.ipk; do

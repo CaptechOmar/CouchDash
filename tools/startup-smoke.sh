@@ -16,7 +16,7 @@ export TMPDIR="$WORK"
 export LIBGL_ALWAYS_SOFTWARE=1
 LOG="$WORK/out.txt"
 if ! xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" \
-  '{"@system_native_app":true,"nid":"app.brewdash.soda"}' \
+  '{"@system_native_app":true,"nid":"tv.captechomar.couchdash"}' \
   --assets "$ROOT/assets" --frames 30 >"$LOG" 2>&1; then
   echo "BrewDash exited with an error when started like the TV starts it:"
   cat "$LOG"
