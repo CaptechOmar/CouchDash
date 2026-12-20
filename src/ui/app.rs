@@ -149,6 +149,8 @@ pub struct App {
     /// How far the side menu has widened, 0 (icons only) to 1 (with labels).
     rail_open: Option<f32>,
     exit_armed: f64,
+    /// The dashboard's blurred art, kept as the glow behind the other pages.
+    ambient: super::screens::common::Backdrop,
     pub quit: bool,
 }
 
@@ -178,6 +180,7 @@ impl App {
             rail_pos: None,
             rail_open: None,
             exit_armed: f64::NEG_INFINITY,
+            ambient: Default::default(),
             quit: false,
         };
         for kind in ServiceKind::ALL {
@@ -522,6 +525,7 @@ impl App {
             frame,
             rail_pos,
             rail_open,
+            ambient,
             ..
         } = self;
         let mut ctx = Ctx {
@@ -534,6 +538,11 @@ impl App {
             conn,
         };
         let first = stack.iter().rposition(|s| !s.overlay());
+        // Every page but the dashboard (which paints its own) gets the dashboard's glow.
+        if first.is_some() || section != Section::Dashboard {
+            let url = super::screens::common::ambient();
+            ambient.paint(r, &mut ctx, url.as_deref());
+        }
         let items = Section::visible(ctx.settings);
         // The highlight glides to the focused entry (or rests on the current section).
         let goal = rail

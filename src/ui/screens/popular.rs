@@ -55,9 +55,7 @@ pub struct State {
     stepped: f64,
     info: Loader<HeroInfo>,
     watch: Loader<Vec<(MediaType, i64)>>,
-    background: Option<String>,
-    previous: Option<String>,
-    fade: f32,
+    backdrop: super::common::Backdrop,
 }
 
 /// The titles of `lists`, taking one from each in turn, every title once however many lists it is
@@ -195,25 +193,10 @@ impl State {
 
     /// Paints the page background: the blurred art of `url`, easing from the one before it.
     pub fn background(&mut self, r: &mut Renderer, ctx: &mut Ctx, url: Option<&str>) {
-        let url = url.map(str::to_owned);
-        if url != self.background {
-            self.previous = self.background.take();
-            self.background = url;
-            self.fade = 0.;
+        if let Some(url) = url {
+            super::common::set_ambient(url);
         }
-        let screen = Rect::new(0., 0., 1920., 1080.);
-        if let Some(t) = soft_art(ctx, self.previous.as_deref()) {
-            r.image(t, screen, 0., TEXT);
-        }
-        if let Some(t) = soft_art(ctx, self.background.as_deref()) {
-            self.fade = (self.fade + 0.05).min(1.);
-            r.image(t, screen, 0., TEXT.alpha(self.fade));
-            if self.fade >= 1. {
-                self.previous = None;
-            }
-        }
-        // Dark enough for the text on top to stay readable.
-        r.rounded(screen, 0., BG.alpha(0.6));
+        self.backdrop.paint(r, ctx, url);
     }
 }
 
@@ -302,7 +285,7 @@ pub fn draw(
 /// A frosted-glass button: a blurred window onto the card's art with a light tint when idle,
 /// solid light when it has focus. `frost` is the blurred art and the frame it was fitted to.
 #[allow(clippy::too_many_arguments)]
-fn glass_button(
+pub(super) fn glass_button(
     r: &mut Renderer,
     ctx: &Ctx,
     rect: Rect,

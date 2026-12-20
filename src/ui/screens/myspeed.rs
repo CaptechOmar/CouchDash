@@ -1,7 +1,9 @@
 //! MySpeed: the latest speed test, a history chart, averages and the recent tests, with buttons
 //! to run a test now and to pause or resume the schedule.
+use super::common::{ambient, soft_art};
 use super::common::{not_set_up, not_set_up_key};
-use super::radarr::action_row;
+use super::dash_cards::frost;
+use super::popular::glass_button;
 use super::stats;
 use crate::core::config::{ServiceKind, SpeedRange};
 use crate::domain::myspeed::{self, Overview};
@@ -155,7 +157,17 @@ impl Screen for Myspeed {
         let range = ctx.settings.myspeed_range;
         let buttons = self.buttons(range);
         self.button = self.button.min(buttons.len() - 1);
-        action_row(r, ctx, 130., &buttons, self.button);
+        // Glass buttons, like the Popular card's, over the page's own glow.
+        let screen = Rect::new(0., 0., 1920., 1080.);
+        let art = soft_art(ctx, ambient().as_deref()).map(|t| (t, screen));
+        let mut bx = content().x;
+        for (i, (icon, label)) in buttons.iter().enumerate() {
+            let w = r.measure(label, BODY, Weight::Semibold) + 40. + 40. + 40.;
+            let rect = Rect::new(bx, 130., w, 72.);
+            glass_button(r, ctx, rect, icon, label, i == self.button, 1., art);
+            crate::ui::hit(rect, zone::BUTTONS, i);
+            bx += w + 20.;
+        }
 
         let since = format::now().unix_timestamp() - range.hours() * 3600;
         let week = o.summary(since);
@@ -204,17 +216,20 @@ impl Screen for Myspeed {
             readout(r, last, at + i as f32 * 42., name, value, *color);
         }
 
-        // Row 2: failed and manual tests as rings, with the speed history between them.
+        // Row 2: the speed history first and widest, then failed and manual tests as rings.
         let top = top + 200. + gap;
-        let third = (w - 2. * gap) / 3.;
-        let boxes: Vec<Rect> = (0..3)
-            .map(|i| Rect::new(x + i as f32 * (third + gap), top, third, 296.))
-            .collect();
+        let wide = (w - 2. * gap) * 0.44;
+        let narrow = (w - 2. * gap - wide) / 2.;
+        let boxes = [
+            Rect::new(x, top, wide, 296.),
+            Rect::new(x + wide + gap, top, narrow, 296.),
+            Rect::new(x + wide + narrow + 2. * gap, top, narrow, 296.),
+        ];
         let finished = week.total - week.failed;
-        let at = panel(r, boxes[0], "Failed tests");
+        let at = panel(r, boxes[1], "Failed tests");
         ring(
             r,
-            boxes[0],
+            boxes[1],
             at,
             &[
                 (week.failed as f64 / week.total.max(1) as f64, RED),
@@ -245,24 +260,24 @@ impl Screen for Myspeed {
             .filter(|t| t.error.is_empty() && t.at >= since)
             .collect();
         let grow = stats::grow(self.shown_at.unwrap_or(ctx.time), ctx.time);
-        let at = panel(r, boxes[1], "Speed");
+        let at = panel(r, boxes[0], "Speed");
         let down = series(&ok, range.daily(), |t| t.download);
         let up = series(&ok, range.daily(), |t| t.upload);
         let peak = down.iter().chain(&up).copied().fold(1., f64::max);
         let area = Rect::new(
-            boxes[1].x + 70.,
+            boxes[0].x + 70.,
             at + 6.,
-            boxes[1].w - 100.,
-            boxes[1].h - (at - boxes[1].y) - 70.,
+            boxes[0].w - 100.,
+            boxes[0].h - (at - boxes[0].y) - 70.,
         );
-        axis(r, boxes[1], area, peak, "Mbps");
+        axis(r, boxes[0], area, peak, "Mbps");
         line(r, area, &down, peak, DASH_GREEN, grow);
         line(r, area, &up, peak, BLUE, grow);
-        legend(r, boxes[1], &[("Download", DASH_GREEN), ("Upload", BLUE)]);
+        legend(r, boxes[0], &[("Download", DASH_GREEN), ("Upload", BLUE)]);
         if ok.is_empty() {
             widgets::text(
                 r,
-                boxes[1].x + 30.,
+                boxes[0].x + 30.,
                 at + 6.,
                 "No finished tests yet",
                 BODY,
@@ -323,7 +338,7 @@ impl Screen for Myspeed {
 
 /// A card with a title; returns where its content starts.
 fn panel(r: &mut Renderer, rect: Rect, title: &str) -> f32 {
-    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+    frost(r, rect);
     widgets::fitted(
         r,
         rect.x + 26.,

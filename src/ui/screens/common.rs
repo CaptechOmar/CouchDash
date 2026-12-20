@@ -53,6 +53,56 @@ pub fn soft_art(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
     })
 }
 
+/// The page background art: the blurred picture of `url`, easing in from the one before it, under
+/// a dark veil that keeps text readable.
+#[derive(Default)]
+pub struct Backdrop {
+    current: Option<String>,
+    previous: Option<String>,
+    fade: f32,
+}
+
+impl Backdrop {
+    pub fn paint(&mut self, r: &mut Renderer, ctx: &mut Ctx, url: Option<&str>) {
+        let url = url.map(str::to_owned);
+        if url != self.current {
+            self.previous = self.current.take();
+            self.current = url;
+            self.fade = 0.;
+        }
+        let screen = Rect::new(0., 0., 1920., 1080.);
+        if let Some(t) = soft_art(ctx, self.previous.as_deref()) {
+            r.image(t, screen, 0., TEXT);
+        }
+        if let Some(t) = soft_art(ctx, self.current.as_deref()) {
+            self.fade = (self.fade + 0.05).min(1.);
+            r.image(t, screen, 0., TEXT.alpha(self.fade));
+            if self.fade >= 1. {
+                self.previous = None;
+            }
+            if self.fade < 1. {
+                crate::ui::busy();
+            }
+        }
+        r.rounded(screen, 0., BG.alpha(0.6));
+    }
+}
+
+static AMBIENT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Remembers the art the dashboard last used, so the other pages can wear the same glow.
+pub fn set_ambient(url: &str) {
+    if let Ok(mut a) = AMBIENT.lock()
+        && a.as_deref() != Some(url)
+    {
+        *a = Some(url.to_owned());
+    }
+}
+
+pub fn ambient() -> Option<String> {
+    AMBIENT.lock().ok().and_then(|a| a.clone())
+}
+
 /// A TMDB poster (Seerr, lookup results), through Seerr's image proxy when it has one.
 pub fn public_poster(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
     let url = url?.to_owned();

@@ -963,7 +963,7 @@ fn adguard_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &adguard::Overview) 
 }
 
 /// The frosted-glass panel of the AdGuard and MySpeed cards: the page shows through it.
-fn frost(r: &mut Renderer, rect: Rect) {
+pub(super) fn frost(r: &mut Renderer, rect: Rect) {
     r.rounded(rect, RADIUS, BG.alpha(0.42));
     r.gradient(rect, RADIUS, TEXT.alpha(0.1), TEXT.alpha(0.03));
     r.border(rect, RADIUS, 2., TEXT.alpha(0.16));
