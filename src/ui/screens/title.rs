@@ -114,19 +114,30 @@ impl MediaDetail {
             .and_then(|d| d.collection.as_ref())
     }
 
-    /// The scores to show at the top of the details card: (icon, label, value).
-    fn scores(&self, media: &Media) -> Vec<(Option<&'static str>, &'static str, String)> {
+    /// The scores to show at the top of the details card: (logo, logo width, value). A score
+    /// under 60% gets Rotten Tomatoes' "rotten" or "spilled" logo.
+    fn scores(&self, media: &Media) -> Vec<(&'static str, f32, String)> {
         let mut out = Vec::new();
         if let Some(r) = self.ratings.data.as_ref() {
             if let Some(v) = r.critics {
-                out.push((Some("rotten-tomatoes"), "Critics", format!("{v}%")));
+                let logo = if v >= 60 {
+                    "rotten-tomatoes"
+                } else {
+                    "rt-rotten"
+                };
+                out.push((logo, 34., format!("{v}%")));
             }
             if let Some(v) = r.audience {
-                out.push((None, "Audience", format!("{v}%")));
+                let (logo, w) = if v >= 60 {
+                    ("rt-popcorn", 26.)
+                } else {
+                    ("rt-spilled", 45.)
+                };
+                out.push((logo, w, format!("{v}%")));
             }
         }
         if media.rating > 0. {
-            out.push((None, "TMDB", format!("{:.0}%", media.rating * 10.)));
+            out.push(("tmdb-score", 80., format!("{:.0}%", media.rating * 10.)));
         }
         out
     }
@@ -746,30 +757,28 @@ impl Screen for MediaDetail {
             let facts = self.facts(&media);
             let mut ry = card.y + 24.;
             if !scores.is_empty() {
-                // Each score: its logo (or a name where there is none yet) and the value.
-                let parts: Vec<(f32, f32)> = scores
+                // Each score: its logo and the value.
+                let parts: Vec<f32> = scores
                     .iter()
-                    .map(|(icon, label, value)| {
-                        let lead = if icon.is_some() {
-                            44.
-                        } else {
-                            r.measure(label, SMALL, Weight::Semibold) + 10.
-                        };
-                        (lead, r.measure(value, BODY, Weight::Semibold))
+                    .map(|(_, logo_w, value)| {
+                        logo_w + 12. + r.measure(value, BODY, Weight::Semibold)
                     })
                     .collect();
-                let total: f32 =
-                    parts.iter().map(|(a, b)| a + b).sum::<f32>() + 40. * (parts.len() - 1) as f32;
+                let total: f32 = parts.iter().sum::<f32>() + 40. * (parts.len() - 1) as f32;
                 let mut sx = card.x + (card.w - total) / 2.;
-                for ((icon, label, value), (lead, vw)) in scores.iter().zip(&parts) {
-                    match icon {
-                        Some(i) => ctx.icons.draw(r, i, Rect::new(sx, ry - 4., 34., 34.), TEXT),
-                        None => {
-                            widgets::text(r, sx, ry + 2., label, SMALL, Weight::Semibold, MUTED);
-                        }
-                    }
-                    widgets::text(r, sx + lead, ry, value, BODY, Weight::Semibold, TEXT);
-                    sx += lead + vw + 40.;
+                for ((logo, logo_w, value), width) in scores.iter().zip(&parts) {
+                    let art = Rect::new(sx, ry - 2., *logo_w, 34.);
+                    ctx.icons.draw(r, logo, art, TEXT);
+                    widgets::text(
+                        r,
+                        sx + logo_w + 12.,
+                        ry,
+                        value,
+                        BODY,
+                        Weight::Semibold,
+                        TEXT,
+                    );
+                    sx += width + 40.;
                 }
                 ry += SCORES_H;
                 r.fill(
@@ -809,9 +818,10 @@ impl Screen for MediaDetail {
                                 MUTED,
                                 vw - 50.,
                             );
-                            let flag = seerr::flag_url(code);
-                            if let Some(tex) = public_poster(ctx, flag.as_deref()) {
-                                let at = Rect::new(nx - 46., ry + 2., 36., 24.);
+                            if let Some(tex) =
+                                ctx.icons.get(&format!("flag-{}", code.to_lowercase()))
+                            {
+                                let at = Rect::new(nx - 52., ry + 1., 40., 28.);
                                 r.image(tex, at, 4., Color::rgb(0xffffff));
                                 r.border(at, 4., 1., TEXT.alpha(0.25));
                             }

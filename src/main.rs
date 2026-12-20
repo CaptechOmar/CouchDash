@@ -251,6 +251,7 @@ fn run() -> Result<(), String> {
     let fonts = Fonts::new(&read("inter-400.ttf")?, &read("inter-600.ttf")?)?;
     let mut renderer = Renderer::new(fonts)?;
     let mut icons = Icons::load(&assets.join("ui-icons"), &mut renderer);
+    icons.load_flags(&assets.join("flags"), &mut renderer);
     let app_icon = Icons::load(&assets.join("icons"), &mut renderer);
     // The rail shows the transparent mark; the purple icon is only for the TV launcher.
     icons.alias("app", &app_icon, "app-mark");

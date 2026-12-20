@@ -31,6 +31,14 @@ Data sources and trademarks:
   assets/ui-icons/rotten-tomatoes.png) is the Rotten Tomatoes logo supplied by
   the project owner, used only to label that score. It is a trademark of
   Fandango/Rotten Tomatoes and is not covered by this project's license.
+- Rotten Tomatoes and TMDB score logos on the Seerr title page (assets/rt-rotten.svg,
+  rt-popcorn.svg, rt-spilled.svg, tmdb-score.svg, rendered to assets/ui-icons/) were
+  supplied by the project owner and are used only to label those scores. They are
+  trademarks of Fandango/Rotten Tomatoes and TMDB and are not covered by this project's
+  license.
+- Noto Color Emoji (Google), flag images extracted from the font into assets/flags/:
+  the flags are under Apache-2.0 and the font under the SIL Open Font License 1.1
+  (https://github.com/googlefonts/noto-emoji).
 - Material Design Icons (Pictogrammers), Apache-2.0: the CPU, memory, hard disk and
   network icons (assets/ui-icons/mdi-*.png, licence in assets/ui-icons/LICENSE-mdi).
 - The request, watchlist, Seerr, MySpeed and home icons (assets/ui-icons/request.png, watchlist.png

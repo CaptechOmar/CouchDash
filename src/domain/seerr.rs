@@ -721,12 +721,6 @@ pub fn hero_info(
     })
 }
 
-/// A flag picture for an ISO 3166-1 code (from flagcdn.com), when the code looks right.
-pub fn flag_url(code: &str) -> Option<String> {
-    (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()))
-        .then(|| format!("https://flagcdn.com/w80/{}.png", code.to_ascii_lowercase()))
-}
-
 /// Critics' and audience scores from Rotten Tomatoes, as far as Seerr could get them.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Ratings {

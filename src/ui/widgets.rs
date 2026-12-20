@@ -29,6 +29,31 @@ impl Icons {
         Self { map }
     }
 
+    /// Loads country flags (`xx.png`, `xx` an ISO 3166-1 code) as `flag-xx`.
+    pub fn load_flags(&mut self, dir: &std::path::Path, renderer: &mut Renderer) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(code) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if path.extension().and_then(|e| e.to_str()) != Some("png") || code.len() != 2 {
+                continue;
+            }
+            if let Ok(image) = image::open(&path) {
+                let rgba = image.to_rgba8();
+                let texture = renderer.upload(rgba.width(), rgba.height(), rgba.as_raw());
+                self.map.insert(format!("flag-{code}"), texture);
+            }
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<Texture> {
+        self.map.get(name).copied()
+    }
+
     pub fn empty() -> Self {
         Self {
             map: HashMap::new(),
