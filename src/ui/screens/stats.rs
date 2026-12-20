@@ -353,12 +353,13 @@ pub fn smooth_line(
 }
 
 /// A ring split into coloured parts (`parts` are fractions that add up to at most 1), starting
-/// at the top and going clockwise. The unfilled rest shows the track.
+/// at the top and going clockwise, over a full ring of `track` colour.
 pub fn donut(
     r: &mut Renderer,
     centre: (f32, f32),
     radius: f32,
     thick: f32,
+    track: Color,
     parts: &[(f64, Color)],
 ) {
     let steps = ((radius * std::f32::consts::TAU) / 2.5).ceil().max(60.) as usize;
@@ -369,12 +370,23 @@ pub fn donut(
         edges.push((total.min(1.), *color));
     }
     let mid = radius - thick / 2.;
+    // The whole track first, so the coloured part sits cleanly on top of it.
+    for k in 0..steps {
+        let a =
+            (k as f32 + 0.5) / steps as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (centre.0 + mid * a.cos(), centre.1 + mid * a.sin());
+        r.rounded(
+            Rect::new(x - thick / 2., y - thick / 2., thick, thick),
+            thick / 2.,
+            track,
+        );
+    }
     for k in 0..steps {
         let f = (k as f64 + 0.5) / steps as f64;
-        let color = edges
-            .iter()
-            .find(|(end, _)| f < *end)
-            .map_or(TRACK, |(_, c)| *c);
+        let Some((_, color)) = edges.iter().find(|(end, _)| f < *end) else {
+            continue;
+        };
+        let color = *color;
         let a = f as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
         let (x, y) = (centre.0 + mid * a.cos(), centre.1 + mid * a.sin());
         r.rounded(

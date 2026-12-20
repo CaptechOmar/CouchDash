@@ -355,7 +355,7 @@ fn readout(r: &mut Renderer, rect: Rect, y: f32, name: &str, value: &str, color:
 fn ring(r: &mut Renderer, rect: Rect, at: f32, parts: &[(f64, Color)], centre: &str) {
     let radius = ((rect.bottom() - at - 20.) / 2.).min(rect.w / 2. - 30.);
     let c = (rect.x + rect.w / 2., at + (rect.bottom() - at) / 2.);
-    stats::donut(r, c, radius, 30., parts);
+    stats::donut(r, c, radius, 30., TRACK, parts);
     let tw = r.measure(centre, TITLE, Weight::Semibold);
     widgets::text(
         r,

@@ -297,6 +297,12 @@ impl Services {
             adguard_card(r, ctx, rect, o);
             return;
         }
+        if kind == ServiceKind::Myspeed
+            && let Some(o) = &self.myspeed.data
+        {
+            myspeed_card(r, ctx, rect, o);
+            return;
+        }
         let title = self.title(kind);
         let body = widgets::card(r, ctx.icons, rect, icon, from, &title);
         if ready {
@@ -393,7 +399,7 @@ impl Services {
                                 "Ping",
                                 TEXT,
                             ),
-                            (mbps(o.averages().download), "Average download", TEXT),
+                            (mbps(o.averages().download), "Average", TEXT),
                         ],
                         half,
                     ),
@@ -589,9 +595,7 @@ fn short(n: i64) -> String {
 /// their colour keys, the blocked share as a ring, and a smooth history of queries and blocks.
 fn adguard_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &adguard::Overview) {
     let s = &o.summary;
-    r.rounded(rect, RADIUS, BG.alpha(0.42));
-    r.gradient(rect, RADIUS, TEXT.alpha(0.1), TEXT.alpha(0.03));
-    r.border(rect, RADIUS, 2., TEXT.alpha(0.16));
+    frost(r, rect);
 
     // Header: icon, name and the badge on the right.
     ctx.icons.draw(
@@ -649,7 +653,15 @@ fn adguard_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &adguard::Overview) 
         widgets::text(r, x + 28., y + 56., name, BODY, Weight::Regular, MUTED);
     }
     let centre = (rect.right() - 30. - 52., y + 48.);
-    stats::donut(r, centre, 48., 10., &[(s.percent / 100., DASH_MEMORY)]);
+    // A dark ring with the blocked share filled in red.
+    stats::donut(
+        r,
+        centre,
+        48.,
+        10.,
+        Color::rgb(0x1a1e24),
+        &[(s.percent / 100., DASH_MEMORY)],
+    );
     let pct = format!("{:.1}%", s.percent);
     let pw = r.measure(&pct, SMALL, Weight::Semibold);
     widgets::text(
@@ -686,6 +698,151 @@ fn adguard_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &adguard::Overview) 
             } else {
                 format!("{}d ago", n - 1 - at)
             };
+            let w = r.measure(&text, SMALL, Weight::Regular);
+            let x = chart.x + chart.w * at as f32 / (n - 1) as f32;
+            let x = (x - w / 2.).clamp(chart.x, chart.right() - w);
+            widgets::text(
+                r,
+                x,
+                chart.bottom() + 14.,
+                &text,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+        }
+    }
+}
+
+/// The frosted-glass panel of the AdGuard and MySpeed cards: the page shows through it.
+fn frost(r: &mut Renderer, rect: Rect) {
+    r.rounded(rect, RADIUS, BG.alpha(0.42));
+    r.gradient(rect, RADIUS, TEXT.alpha(0.1), TEXT.alpha(0.03));
+    r.border(rect, RADIUS, 2., TEXT.alpha(0.16));
+}
+
+/// The MySpeed card, like the AdGuard one: frosted glass, colour-keyed speeds and smooth
+/// download (green) and upload (yellow) lines over the recent tests, with no grid lines.
+fn myspeed_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &myspeed::Overview) {
+    frost(r, rect);
+    ctx.icons.draw(
+        r,
+        "speedometer-outline",
+        Rect::new(rect.x + 30., rect.y + 24., 40., 40.),
+        TEXT,
+    );
+    widgets::text(
+        r,
+        rect.x + 86.,
+        rect.y + 28.,
+        "MySpeed",
+        H2,
+        Weight::Semibold,
+        TEXT,
+    );
+    let (label, color) = if o.running {
+        ("TESTING NOW", ACCENT)
+    } else if o.paused {
+        ("PAUSED", ORANGE)
+    } else {
+        ("LATEST TEST", ACCENT)
+    };
+    let tw = r.measure(label, SMALL, Weight::Semibold);
+    let badge = Rect::new(rect.right() - 30. - tw - 74., rect.y + 22., tw + 74., 48.);
+    r.rounded(badge, 14., color.alpha(0.16));
+    ctx.icons.draw(
+        r,
+        "speedometer-outline",
+        Rect::new(badge.x + 14., badge.y + 10., 28., 28.),
+        color,
+    );
+    widgets::text(
+        r,
+        badge.x + 52.,
+        badge.y + 11.,
+        label,
+        SMALL,
+        Weight::Semibold,
+        color,
+    );
+
+    let latest = o.latest();
+    let y = rect.y + 98.;
+    let col = (rect.w - 60.) / 4.;
+    let speed = |v: f64| {
+        if v >= 100. {
+            format!("{v:.0}")
+        } else {
+            format!("{v:.1}")
+        }
+    };
+    let stats = [
+        (
+            latest.map_or("-".into(), |t| speed(t.download)),
+            "Mbps",
+            "Download",
+            Some(DASH_GREEN),
+        ),
+        (
+            latest.map_or("-".into(), |t| speed(t.upload)),
+            "Mbps",
+            "Upload",
+            Some(DASH_YELLOW),
+        ),
+        (
+            latest.map_or("-".into(), |t| format!("{:.0}", t.ping)),
+            "ms",
+            "Ping",
+            None,
+        ),
+        (speed(o.averages().download), "Mbps", "Average", None),
+    ];
+    for (n, (value, unit, name, key)) in stats.iter().enumerate() {
+        let x = rect.x + 30. + n as f32 * col;
+        widgets::text(r, x, y, value, TITLE, Weight::Semibold, TEXT);
+        let vw = r.measure(value, TITLE, Weight::Semibold);
+        widgets::text(r, x + vw + 8., y + 20., unit, SMALL, Weight::Regular, MUTED);
+        let mut nx = x;
+        if let Some(key) = key {
+            r.rounded(Rect::new(x, y + 66., 16., 16.), 8., *key);
+            nx += 28.;
+        }
+        widgets::text(r, nx, y + 56., name, BODY, Weight::Regular, MUTED);
+    }
+
+    // Recent tests, oldest on the left.
+    let tests: Vec<&myspeed::Test> = o
+        .tests
+        .iter()
+        .filter(|t| t.error.is_empty())
+        .take(48)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let chart = Rect::new(
+        rect.x + 30.,
+        y + 112.,
+        rect.w - 60.,
+        (rect.bottom() - y - 112. - 66.).max(60.),
+    );
+    let top = tests
+        .iter()
+        .map(|t| t.download.max(t.upload))
+        .fold(1., f64::max);
+    let down: Vec<f64> = tests.iter().map(|t| t.download / top).collect();
+    let up: Vec<f64> = tests.iter().map(|t| t.upload / top).collect();
+    stats::smooth_line(r, chart, &down, 0., DASH_GREEN, 1., true, false);
+    stats::smooth_line(r, chart, &up, 0., DASH_YELLOW, 1., true, false);
+    let n = tests.len();
+    if n > 1 {
+        for k in 0..4 {
+            let at = k * (n - 1) / 3;
+            let Ok(time) = time::OffsetDateTime::from_unix_timestamp(tests[at].at) else {
+                continue;
+            };
+            let time = time.to_offset(format::local_offset());
+            let text = format!("{:02}:{:02}", time.hour(), time.minute());
             let w = r.measure(&text, SMALL, Weight::Regular);
             let x = chart.x + chart.w * at as f32 / (n - 1) as f32;
             let x = (x - w / 2.).clamp(chart.x, chart.right() - w);

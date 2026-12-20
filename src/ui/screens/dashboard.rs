@@ -175,6 +175,10 @@ pub struct Dashboard {
     services: Services,
     /// The animated focus border: where it is now (in scrolled content) and its corner radius.
     ring: Option<(Rect, f32)>,
+    /// How far the focused card has grown (0 to 1), restarting when focus moves.
+    grow: f32,
+    grow_focus: usize,
+    grow_time: f64,
     ring_time: f64,
 }
 
@@ -428,6 +432,9 @@ fn next_release(m: &radarr::Movie, from: &str) -> Option<String> {
 }
 
 /// Whether the user hid this card. An older "downloads" entry hid SABnzbd and Pi-hole together.
+/// How far a focused card grows on every side.
+const GROW: f32 = 14.;
+
 fn is_hidden(hidden: &[String], card: Card) -> bool {
     let key = card.key();
     hidden
@@ -1031,6 +1038,13 @@ impl Screen for Dashboard {
         }
         self.scroll.step();
         let mut ring_target: Option<(Rect, f32)> = None;
+        if self.focus != self.grow_focus {
+            self.grow_focus = self.focus;
+            self.grow = 0.;
+        }
+        let dt = (ctx.time - self.grow_time).clamp(0., 0.1);
+        self.grow_time = ctx.time;
+        self.grow += (1. - self.grow) * (1. - (-dt * 14.).exp() as f32);
 
         // The page takes the blurred art of the title the Popular strip is on.
         if let Some(slot) = cards.iter().position(|c| *c == Card::Popular) {
@@ -1077,15 +1091,20 @@ impl Screen for Dashboard {
             let column = self.columns[i.min(SLOTS - 1)];
             match card {
                 Card::Service(kind) => {
+                    // A focused card grows a little, with its own faint edge, instead of
+                    // getting a border that travels from card to card.
+                    let by = if focused { GROW * self.grow } else { 0. };
+                    let shown =
+                        Rect::new(rect.x - by, rect.y - by, rect.w + 2. * by, rect.h + 2. * by);
                     match kind {
-                        ServiceKind::Sabnzbd => self.draw_sabnzbd(r, ctx, rect),
-                        ServiceKind::Pihole => self.draw_pihole(r, ctx, rect),
+                        ServiceKind::Sabnzbd => self.draw_sabnzbd(r, ctx, shown),
+                        ServiceKind::Pihole => self.draw_pihole(r, ctx, shown),
                         _ => self
                             .services
-                            .draw(r, ctx, *kind, rect, rect.w < content().w),
+                            .draw(r, ctx, *kind, shown, rect.w < content().w),
                     }
                     if focused {
-                        ring_target = Some((rect, RADIUS));
+                        r.border(shown, RADIUS, 2., TEXT.alpha(0.34));
                     }
                     continue;
                 }

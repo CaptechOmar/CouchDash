@@ -23,6 +23,8 @@ pub const SOURCES: [Row; 4] = [
 const LIMIT: usize = 16;
 /// Height of the strip's row of art.
 pub const ART_H: f32 = 410.;
+/// Height of a card that is not open; the open one is `ART_H` tall, so it stands taller.
+const CLOSED_H: f32 = 340.;
 /// Width of a card that is not open.
 const CARD_W: f32 = 560.;
 const GAP: f32 = 24.;
@@ -278,7 +280,8 @@ pub fn draw(
     let mut x = row.x - scroll.offset;
     for (n, (title, tag)) in items.iter().enumerate() {
         let open = state.opens[n];
-        let at = Rect::new(x, row.y, width(open), ART_H);
+        let h = CLOSED_H + (ART_H - CLOSED_H) * open;
+        let at = Rect::new(x, row.y + (ART_H - h) / 2., width(open), h);
         x += at.w + GAP;
         if at.right() < row.x - 40. {
             continue;
