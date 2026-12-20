@@ -3,15 +3,15 @@
 //! titles as frosted poster shelves.
 use super::common::public_poster;
 use super::popular::glass_button;
-use super::seerr::{SeasonPicker, status_color};
+use super::seerr::{SearchResults, SeasonPicker, status_color};
 use super::shelf::{self, Poster};
 use crate::core::config::ServiceKind;
-use crate::domain::seerr::{self, Details, Media, MediaType, availability_label};
+use crate::domain::seerr::{self, Details, Media, MediaType, RequestOptions, availability_label};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{
     Action, Ctx, Key, Screen, format,
     jobs::Loader,
-    menu::Menu,
+    menu::{Item as MenuItem, Menu},
     theme::*,
     widgets::{self, Scroll},
 };
@@ -28,10 +28,14 @@ const SEASON_GAP: f32 = 12.;
 const SEASONS_HEAD: f32 = 70.;
 const DETAILS_W: f32 = 600.;
 const ZONE_SEASON: u16 = crate::ui::zone::CONTENT;
+/// Height of the collection banner above the details card, with its gap.
+const COLLECTION_H: f32 = 100.;
+const ZONE_COLLECTION: u16 = crate::ui::zone::ROWS + 3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Item {
     Buttons,
+    Collection,
     Season(usize),
     Cast,
     Recs,
@@ -44,6 +48,7 @@ pub struct MediaDetail {
     recs: Loader<Vec<Media>>,
     similar: Loader<Vec<Media>>,
     watch: Loader<Vec<(MediaType, i64)>>,
+    options: Loader<RequestOptions>,
     started: bool,
     focus: usize,
     button: usize,
@@ -62,6 +67,7 @@ impl MediaDetail {
             recs: Loader::default(),
             similar: Loader::default(),
             watch: Loader::default(),
+            options: Loader::default(),
             started: false,
             focus: 0,
             button: 0,
@@ -88,12 +94,31 @@ impl MediaDetail {
             .any(|(k, id)| *k == self.media.kind && *id == self.media.tmdb_id)
     }
 
+    fn collection(&self) -> Option<&(i64, String)> {
+        self.details
+            .data
+            .as_ref()
+            .and_then(|d| d.collection.as_ref())
+    }
+
+    /// Height of the crew and details block, taller when a collection banner tops the card.
+    fn info_h(&self) -> f32 {
+        INFO + if self.collection().is_some() {
+            COLLECTION_H
+        } else {
+            0.
+        }
+    }
+
     fn seasons(&self) -> usize {
         self.details.data.as_ref().map_or(0, |d| d.seasons.len())
     }
 
     fn items(&self) -> Vec<Item> {
         let mut out = vec![Item::Buttons];
+        if self.collection().is_some() {
+            out.push(Item::Collection);
+        }
         out.extend((0..self.seasons()).map(Item::Season));
         let has = |l: &Loader<Vec<Media>>| l.data.as_ref().is_some_and(|d| !d.is_empty());
         if self
@@ -125,7 +150,10 @@ impl MediaDetail {
     /// Where each focusable thing sits on the page (top, bottom), before scrolling.
     fn layout(&self) -> Vec<(Item, f32, f32)> {
         let mut out = vec![(Item::Buttons, 0., HERO)];
-        let mut y = HERO + INFO;
+        if self.collection().is_some() {
+            out.push((Item::Collection, HERO, HERO + COLLECTION_H));
+        }
+        let mut y = HERO + self.info_h();
         let seasons = self.seasons();
         if seasons > 0 {
             y += SEASONS_HEAD;
@@ -160,19 +188,10 @@ impl MediaDetail {
             2 | 3 => return Action::Toast("Already requested".into()),
             _ => {}
         }
-        let config = ctx.config(KIND).clone();
         let (kind, id, title) = (media.kind, media.tmdb_id, media.title.clone());
+        let options = self.options.data.clone();
         if kind == MediaType::Movie {
-            return Action::Push(Box::new(Menu::confirm(
-                format!("Request {title}?"),
-                "Request",
-                move |ctx| {
-                    ctx.jobs.action("Requested", move |t| {
-                        seerr::request(t, &config, kind, id, &[])
-                    });
-                    Action::None
-                },
-            )));
+            return request_flow(ctx, kind, id, &title, Vec::new(), options);
         }
         let seasons = self
             .details
@@ -180,7 +199,7 @@ impl MediaDetail {
             .as_ref()
             .map(|d| d.seasons.clone())
             .unwrap_or_default();
-        Action::Push(Box::new(SeasonPicker::new(title, id, seasons)))
+        Action::Push(Box::new(SeasonPicker::new(title, id, seasons, options)))
     }
 
     fn toggle_watchlist(&mut self, ctx: &mut Ctx) -> Action {
@@ -225,6 +244,12 @@ impl Screen for MediaDetail {
             self.focus = at;
             return true;
         }
+        if hit.zone == ZONE_COLLECTION
+            && let Some(at) = find(Item::Collection)
+        {
+            self.focus = at;
+            return true;
+        }
         if hit.zone >= rows && hit.zone < rows + 3 {
             let item = [Item::Cast, Item::Recs, Item::Similar][(hit.zone - rows) as usize];
             if let Some(at) = find(item) {
@@ -241,6 +266,7 @@ impl Screen for MediaDetail {
         self.recs.poll(ctx.jobs);
         self.similar.poll(ctx.jobs);
         self.watch.poll(ctx.jobs);
+        self.options.poll(ctx.jobs);
         let (c, kind, id) = (
             ctx.config(KIND).clone(),
             self.media.kind,
@@ -264,6 +290,12 @@ impl Screen for MediaDetail {
                 seerr::related(t, &c, kind, id, true)
             });
         }
+        if self.options.due(ctx.jobs, ctx.time, 1800.) {
+            let c = c.clone();
+            self.options.request(ctx.jobs, ctx.time, move |t| {
+                seerr::request_options(t, &c, kind)
+            });
+        }
         if self.watch.due(ctx.jobs, ctx.time, 60.) {
             self.watch
                 .request(ctx.jobs, ctx.time, move |t| seerr::watchlist(t, &c));
@@ -284,7 +316,7 @@ impl Screen for MediaDetail {
             Key::Down => self.focus = (self.focus + 1).min(items.len() - 1),
             Key::Left => match item {
                 Item::Buttons => self.button = self.button.saturating_sub(1),
-                Item::Season(_) => {}
+                Item::Season(_) | Item::Collection => {}
                 _ => {
                     let c = &mut self.columns[Self::slot(item)];
                     *c = c.saturating_sub(1);
@@ -292,7 +324,7 @@ impl Screen for MediaDetail {
             },
             Key::Right => match item {
                 Item::Buttons => self.button = (self.button + 1).min(1),
-                Item::Season(_) => {}
+                Item::Season(_) | Item::Collection => {}
                 _ => {
                     let len = self.shelf_len(item);
                     let c = &mut self.columns[Self::slot(item)];
@@ -304,6 +336,14 @@ impl Screen for MediaDetail {
             Key::Ok => match item {
                 Item::Buttons if self.button == 0 => return self.toggle_watchlist(ctx),
                 Item::Buttons => return self.request(ctx),
+                Item::Collection => {
+                    if let Some((id, name)) = self.collection() {
+                        return Action::Push(Box::new(SearchResults::browse(
+                            name.clone(),
+                            format!("/collection/{id}"),
+                        )));
+                    }
+                }
                 Item::Season(n) => {
                     if let Some(o) = self.open.get_mut(n) {
                         *o = !*o;
@@ -566,7 +606,39 @@ impl Screen for MediaDetail {
                 );
                 kx += kw + 10.;
             }
-            let card = Rect::new(x + w - DETAILS_W, iy, DETAILS_W, INFO - 40.);
+            let mut card = Rect::new(x + w - DETAILS_W, iy, DETAILS_W, INFO - 40.);
+            if let Some((_, name)) = self.collection() {
+                let banner = Rect::new(card.x, iy, DETAILS_W, COLLECTION_H - 20.);
+                crate::ui::hit(banner, ZONE_COLLECTION, 0);
+                widgets::frost(r, banner);
+                r.rounded(banner, RADIUS, Color::rgb(0xf0a53a).alpha(0.2));
+                if focused == Item::Collection {
+                    r.rounded(banner, RADIUS, TEXT.alpha(0.1));
+                    r.border(banner, RADIUS, 2., TEXT.alpha(0.5));
+                }
+                widgets::fitted(
+                    r,
+                    banner.x + 28.,
+                    banner.y + 26.,
+                    name,
+                    BODY,
+                    Weight::Semibold,
+                    TEXT,
+                    banner.w - 180.,
+                );
+                let pill = Rect::new(banner.right() - 120., banner.y + 20., 92., 40.);
+                r.rounded(pill, 20., TEXT.alpha(0.16));
+                widgets::text(
+                    r,
+                    pill.x + 24.,
+                    pill.y + 8.,
+                    "View",
+                    SMALL,
+                    Weight::Semibold,
+                    TEXT,
+                );
+                card.y += COLLECTION_H;
+            }
             widgets::frost(r, card);
             let mut rows: Vec<(&str, String)> = Vec::new();
             if media.rating > 0. {
@@ -817,10 +889,75 @@ impl Screen for MediaDetail {
                         }
                     }
                 }
-                Item::Buttons => {}
+                Item::Buttons | Item::Collection => {}
             }
         }
     }
+}
+
+/// Sends the request, into the chosen profile and folder.
+fn send_request(
+    ctx: &mut Ctx,
+    kind: MediaType,
+    id: i64,
+    seasons: Vec<i64>,
+    o: RequestOptions,
+    profile: i64,
+    folder: String,
+) -> Action {
+    let config = ctx.config(KIND).clone();
+    ctx.jobs.action("Requested", move |t| {
+        seerr::request_with(t, &config, kind, id, &seasons, Some((&o, profile, &folder)))
+    });
+    Action::None
+}
+
+/// Requests a title: with the quality profile (and, if there are several, the root folder)
+/// chosen in pop-ups when Seerr offers the choice, otherwise straight away.
+pub(super) fn request_flow(
+    ctx: &mut Ctx,
+    kind: MediaType,
+    id: i64,
+    title: &str,
+    seasons: Vec<i64>,
+    options: Option<RequestOptions>,
+) -> Action {
+    let Some(o) = options.filter(|o| !o.profiles.is_empty()) else {
+        let config = ctx.config(KIND).clone();
+        ctx.jobs.action("Requested", move |t| {
+            seerr::request(t, &config, kind, id, &seasons)
+        });
+        return Action::None;
+    };
+    let items = o
+        .profiles
+        .iter()
+        .map(|(profile, name)| {
+            let (profile, o2, seasons2) = (*profile, o.clone(), seasons.clone());
+            MenuItem::new(name.clone(), "layers-outline", move |ctx| {
+                if o2.folders.len() <= 1 {
+                    let folder = o2.folders.first().cloned().unwrap_or_default();
+                    return send_request(ctx, kind, id, seasons2, o2, profile, folder);
+                }
+                let items = o2
+                    .folders
+                    .iter()
+                    .map(|f| {
+                        let (o3, s3, f3) = (o2.clone(), seasons2.clone(), f.clone());
+                        MenuItem::new(f.clone(), "albums-outline", move |ctx| {
+                            send_request(ctx, kind, id, s3, o3, profile, f3)
+                        })
+                        .checked(*f == o2.default_folder)
+                    })
+                    .collect();
+                Action::Push(Box::new(Menu::new("Root folder", items)))
+            })
+            .checked(profile == o.default_profile)
+        })
+        .collect();
+    Action::Push(Box::new(
+        Menu::new("Quality profile", items).subtitle(title.to_owned()),
+    ))
 }
 
 impl MediaDetail {

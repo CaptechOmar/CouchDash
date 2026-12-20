@@ -745,6 +745,7 @@ impl Screen for Dashboard {
             return false;
         }
         self.focus = (hit.zone - rows) as usize;
+        self.pop.body = hit.index < popular::BUTTON_HIT;
         if hit.index >= popular::BUTTON_HIT {
             self.pop.button = hit.index - popular::BUTTON_HIT;
         } else {
@@ -863,6 +864,9 @@ impl Screen for Dashboard {
     }
 
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
+        if key != Key::Ok {
+            self.pop.body = false;
+        }
         let cards = self.cards(ctx);
         if cards.is_empty() {
             return Action::FocusRail;
@@ -984,6 +988,8 @@ impl Screen for Dashboard {
                         None => Action::None,
                     },
                     Card::Popular => match self.popular().get(index).map(|(t, _)| (*t).clone()) {
+                        // A click on the card itself opens its page; the buttons act.
+                        Some(t) if self.pop.body => open_title(ctx, &t),
                         Some(t) => self
                             .pop
                             .press(ctx, &t)

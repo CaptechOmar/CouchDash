@@ -43,6 +43,8 @@ pub const BUTTON_HIT: usize = 1000;
 pub struct State {
     /// Which button is focused on the open card: 0 request, 1 watchlist.
     pub button: usize,
+    /// The pointer is over a card (not one of its buttons): OK opens the title's page.
+    pub body: bool,
     /// How far each card is open (0 closed, 1 open), easing towards the card in view.
     opens: Vec<f32>,
     last_frame: Option<std::time::Instant>,

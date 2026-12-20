@@ -630,18 +630,25 @@ pub struct SeasonPicker {
     title: String,
     tmdb_id: i64,
     seasons: Vec<seerr::SeasonInfo>,
+    options: Option<seerr::RequestOptions>,
     chosen: Vec<bool>,
     focus: usize,
     scroll: Scroll,
 }
 
 impl SeasonPicker {
-    pub fn new(title: String, tmdb_id: i64, seasons: Vec<seerr::SeasonInfo>) -> Self {
+    pub fn new(
+        title: String,
+        tmdb_id: i64,
+        seasons: Vec<seerr::SeasonInfo>,
+        options: Option<seerr::RequestOptions>,
+    ) -> Self {
         let chosen = seasons.iter().map(|s| s.status == 0).collect();
         Self {
             title,
             tmdb_id,
             seasons,
+            options,
             chosen,
             focus: 0,
             scroll: Scroll::default(),
@@ -690,12 +697,17 @@ impl Screen for SeasonPicker {
                 if picked.is_empty() {
                     return Action::Toast("Choose at least one season".into());
                 }
-                let (config, id) = (ctx.config(KIND).clone(), self.tmdb_id);
-                ctx.jobs
-                    .action(format!("Requested {} season(s)", picked.len()), move |t| {
-                        seerr::request(t, &config, MediaType::Tv, id, &picked)
-                    });
-                return Action::Pop;
+                return Action::Many(vec![
+                    Action::Pop,
+                    super::title::request_flow(
+                        ctx,
+                        MediaType::Tv,
+                        self.tmdb_id,
+                        &self.title,
+                        picked,
+                        self.options.clone(),
+                    ),
+                ]);
             }
             _ => {}
         }

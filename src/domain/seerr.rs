@@ -325,8 +325,12 @@ pub const NETWORKS: [(i64, &str); 10] = [
 /// Titles from any Seerr discover path (a genre, studio or network), first page.
 pub fn browse(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Vec<Media>> {
     let json = get(t, c, &format!("{path}?page=1"))?;
-    let kind = path
-        .starts_with("/discover/movies")
+    // A collection lists its films under `parts`.
+    let json = match json.get("parts") {
+        Some(parts) => json!({ "results": parts }),
+        None => json,
+    };
+    let kind = (path.starts_with("/discover/movies") || path.starts_with("/collection"))
         .then_some(MediaType::Movie)
         .or_else(|| path.starts_with("/discover/tv").then_some(MediaType::Tv));
     Ok(results(&json, kind))
@@ -379,6 +383,8 @@ pub struct Details {
     pub cast: Vec<Person>,
     /// A YouTube trailer key, when TMDB has one.
     pub trailer: Option<String>,
+    /// The collection a film belongs to: (TMDB id, name).
+    pub collection: Option<(i64, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -533,6 +539,10 @@ pub fn details(
             .map(|k| s(k, "name"))
             .filter(|n| !n.is_empty())
             .collect(),
+        collection: json
+            .get("collection")
+            .filter(|v| i(v, "id") > 0)
+            .map(|v| (i(v, "id"), s(v, "name"))),
         crew: key_crew(&json),
         cast: people(&json),
         trailer: list(json.pointer("/relatedVideos").unwrap_or(&Value::Null))
@@ -544,6 +554,58 @@ pub fn details(
     })
 }
 
+/// What Seerr lets the user choose when requesting: where the title will be added.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct RequestOptions {
+    pub server_id: i64,
+    pub server_name: String,
+    pub profiles: Vec<(i64, String)>,
+    pub folders: Vec<String>,
+    pub default_profile: i64,
+    pub default_folder: String,
+}
+
+/// The choices a request offers, from the default Radarr (films) or Sonarr (series) server.
+/// Seerr only shares these with users allowed to make advanced requests: an error means "just
+/// request it".
+pub fn request_options(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+) -> ApiResult<RequestOptions> {
+    let service = match kind {
+        MediaType::Movie => "radarr",
+        MediaType::Tv => "sonarr",
+    };
+    let servers = get(t, c, &format!("/service/{service}"))?;
+    let all = list(&servers);
+    let server = all
+        .iter()
+        .find(|v| {
+            v.get("isDefault").and_then(Value::as_bool) == Some(true)
+                && v.get("is4k").and_then(Value::as_bool) != Some(true)
+        })
+        .or_else(|| all.first())
+        .ok_or("No server to request from")?;
+    let id = i(server, "id");
+    let detail = get(t, c, &format!("/service/{service}/{id}"))?;
+    Ok(RequestOptions {
+        server_id: id,
+        server_name: s(server, "name"),
+        profiles: list(detail.get("profiles").unwrap_or(&Value::Null))
+            .iter()
+            .map(|p| (i(p, "id"), s(p, "name")))
+            .collect(),
+        folders: list(detail.get("rootFolders").unwrap_or(&Value::Null))
+            .iter()
+            .map(|f| s(f, "path"))
+            .filter(|p| !p.is_empty())
+            .collect(),
+        default_profile: i(server, "activeProfileId"),
+        default_folder: s(server, "activeDirectory"),
+    })
+}
+
 /// `seasons` is ignored for movies; an empty list requests every season of a series.
 pub fn request(
     t: &dyn Transport,
@@ -552,6 +614,18 @@ pub fn request(
     tmdb_id: i64,
     seasons: &[i64],
 ) -> ApiResult<()> {
+    request_with(t, c, kind, tmdb_id, seasons, None)
+}
+
+/// Like [`request`], optionally into a chosen quality profile and root folder.
+pub fn request_with(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb_id: i64,
+    seasons: &[i64],
+    choice: Option<(&RequestOptions, i64, &str)>,
+) -> ApiResult<()> {
     let mut body = json!({ "mediaType": kind.key(), "mediaId": tmdb_id });
     if kind == MediaType::Tv {
         body["seasons"] = if seasons.is_empty() {
@@ -559,6 +633,13 @@ pub fn request(
         } else {
             json!(seasons)
         };
+    }
+    if let Some((o, profile, folder)) = choice {
+        body["serverId"] = json!(o.server_id);
+        body["profileId"] = json!(profile);
+        if !folder.is_empty() {
+            body["rootFolder"] = json!(folder);
+        }
     }
     send(t, c, Method::Post, "/request", Some(&body)).map(|_| ())
 }
@@ -1064,6 +1145,54 @@ mod tests {
         assert_eq!(d.cast[0].role, "Paul");
         assert_eq!(d.trailer.as_deref(), Some("abc"));
         assert_eq!((d.revenue, d.budget), (400, 165));
+    }
+
+    #[test]
+    fn requests_can_name_a_profile_and_a_collection_lists_its_parts() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v1/service/radarr",
+                200,
+                r#"[{"id":2,"name":"4K","isDefault":true,"is4k":true},
+                    {"id":1,"name":"HD","isDefault":true,"is4k":false,"activeProfileId":4,"activeDirectory":"/movies"}]"#,
+            )
+            .on(
+                Method::Get,
+                "/api/v1/service/radarr/1",
+                200,
+                r#"{"profiles":[{"id":4,"name":"HD-1080p"},{"id":6,"name":"Any"}],
+                    "rootFolders":[{"id":1,"path":"/movies"}]}"#,
+            )
+            .on(Method::Post, "/api/v1/request", 201, "{}")
+            .on(
+                Method::Get,
+                "/api/v1/collection/5",
+                200,
+                r#"{"parts":[{"id":1,"title":"Part one","releaseDate":"2021-01-01"}]}"#,
+            );
+        let o = request_options(&fake, &config(), MediaType::Movie).unwrap();
+        assert_eq!((o.server_id, o.default_profile), (1, 4));
+        assert_eq!(o.profiles[1], (6, "Any".to_owned()));
+        request_with(
+            &fake,
+            &config(),
+            MediaType::Movie,
+            9,
+            &[],
+            Some((&o, 6, "/movies")),
+        )
+        .unwrap();
+        let body = fake
+            .called(Method::Post, "/api/v1/request")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (body["profileId"].as_i64(), body["serverId"].as_i64()),
+            (Some(6), Some(1))
+        );
+        let parts = browse(&fake, &config(), "/collection/5").unwrap();
+        assert_eq!(parts[0].title, "Part one");
     }
 
     #[test]
