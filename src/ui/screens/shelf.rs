@@ -49,6 +49,8 @@ pub struct Poster<'a> {
     pub title: &'a str,
     pub sub: String,
     pub series: bool,
+    /// Whether to show the MOVIE / SERIES badge (people have none).
+    pub badge: bool,
     /// Seerr's availability status (0 when nothing is known).
     pub status: i64,
 }
@@ -120,23 +122,25 @@ pub fn posters(
         }
         r.border(at, 18., 2., TEXT.alpha(0.16 + 0.3 * grow));
         // Kind badge and availability mark.
-        let (label, tint) = if item.series {
-            ("SERIES", Color::rgb(0x8b5cf6))
-        } else {
-            ("MOVIE", Color::rgb(0x3b6cf0))
-        };
-        let bw = r.measure(label, 18., Weight::Semibold) + 24.;
-        let badge = Rect::new(at.x + 12., at.y + 12., bw, 30.);
-        r.rounded(badge, 10., tint.alpha(0.9));
-        widgets::text(
-            r,
-            badge.x + 12.,
-            badge.y + 3.,
-            label,
-            18.,
-            Weight::Semibold,
-            TEXT,
-        );
+        if item.badge {
+            let (label, tint) = if item.series {
+                ("SERIES", Color::rgb(0x8b5cf6))
+            } else {
+                ("MOVIE", Color::rgb(0x3b6cf0))
+            };
+            let bw = r.measure(label, 18., Weight::Semibold) + 24.;
+            let badge = Rect::new(at.x + 12., at.y + 12., bw, 30.);
+            r.rounded(badge, 10., tint.alpha(0.9));
+            widgets::text(
+                r,
+                badge.x + 12.,
+                badge.y + 3.,
+                label,
+                18.,
+                Weight::Semibold,
+                TEXT,
+            );
+        }
         let mark = match item.status {
             5 => Some(("checkmark-outline", Color::rgb(0x22a559))),
             4 => Some(("checkmark-outline", BLUE)),

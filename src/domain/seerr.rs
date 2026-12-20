@@ -346,6 +346,8 @@ pub struct SeasonInfo {
     pub number: i64,
     pub name: String,
     pub episodes: i64,
+    /// First air date of the season ("" when unknown).
+    pub aired: String,
     /// Availability or request status for this season (0 when nothing is known).
     pub status: i64,
 }
@@ -361,6 +363,106 @@ pub struct Details {
     pub certifications: Vec<(String, String)>,
     /// Series only: the TVDB id Sonarr needs (0 when unknown).
     pub tvdb_id: i64,
+    /// TMDB's status text ("Released", "Returning Series", ...).
+    pub status_text: String,
+    /// Release date (films) or first air date (series), as TMDB writes it.
+    pub date: String,
+    pub revenue: i64,
+    pub budget: i64,
+    pub language: String,
+    pub countries: Vec<String>,
+    pub studios: Vec<String>,
+    pub networks: Vec<String>,
+    pub keywords: Vec<String>,
+    /// Key people with what they did: ("Name", "Director, Screenplay").
+    pub crew: Vec<(String, String)>,
+    pub cast: Vec<Person>,
+    /// A YouTube trailer key, when TMDB has one.
+    pub trailer: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Person {
+    pub name: String,
+    pub role: String,
+    pub photo: Option<String>,
+}
+
+const CREW_JOBS: [&str; 9] = [
+    "Director",
+    "Screenplay",
+    "Writer",
+    "Story",
+    "Characters",
+    "Editor",
+    "Producer",
+    "Executive Producer",
+    "Original Music Composer",
+];
+
+fn names(v: &Value, key: &str, field: &str) -> Vec<String> {
+    list(v.get(key).unwrap_or(&Value::Null))
+        .iter()
+        .map(|x| s(x, field))
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// The people worth naming, each once with every job they did, in the order of [`CREW_JOBS`].
+fn key_crew(json: &Value) -> Vec<(String, String)> {
+    let mut out: Vec<(usize, String, Vec<String>)> = Vec::new();
+    for name in names(json, "createdBy", "name") {
+        out.push((0, name, vec!["Creator".into()]));
+    }
+    for p in list(json.pointer("/credits/crew").unwrap_or(&Value::Null)) {
+        let (job, name) = (s(p, "job"), s(p, "name"));
+        let Some(rank) = CREW_JOBS.iter().position(|j| *j == job) else {
+            continue;
+        };
+        match out.iter_mut().find(|e| e.1 == name) {
+            Some(e) => {
+                e.0 = e.0.min(rank + 1);
+                if !e.2.contains(&job) {
+                    e.2.push(job);
+                }
+            }
+            None => out.push((rank + 1, name, vec![job])),
+        }
+    }
+    out.sort_by_key(|e| e.0);
+    out.into_iter()
+        .take(6)
+        .map(|(_, n, jobs)| (n, jobs.join(", ")))
+        .collect()
+}
+
+fn people(json: &Value) -> Vec<Person> {
+    list(json.pointer("/credits/cast").unwrap_or(&Value::Null))
+        .iter()
+        .take(20)
+        .map(|p| Person {
+            name: s(p, "name"),
+            role: s(p, "character"),
+            photo: poster_url(&s(p, "profilePath")),
+        })
+        .collect()
+}
+
+/// More like this (`similar` false) or similar titles (`similar` true).
+pub fn related(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb_id: i64,
+    similar: bool,
+) -> ApiResult<Vec<Media>> {
+    let what = if similar {
+        "similar"
+    } else {
+        "recommendations"
+    };
+    let json = get(t, c, &format!("/{}/{tmdb_id}/{what}", kind.key()))?;
+    Ok(results(&json, Some(kind)))
 }
 
 pub fn details(
@@ -384,6 +486,7 @@ pub fn details(
                 number: i(season, "seasonNumber"),
                 name: s(season, "name"),
                 episodes: i(season, "episodeCount"),
+                aired: s(season, "airDate"),
                 status: season_status(i(season, "seasonNumber")),
             })
             .filter(|season| season.number > 0)
@@ -403,6 +506,40 @@ pub fn details(
                 .or_else(|| json.pointer("/contentRatings/results"))
                 .unwrap_or(&Value::Null),
         ),
+        status_text: s(&json, "status"),
+        date: match kind {
+            MediaType::Movie => s(&json, "releaseDate"),
+            MediaType::Tv => s(&json, "firstAirDate"),
+        },
+        revenue: i(&json, "revenue"),
+        budget: i(&json, "budget"),
+        language: {
+            let code = s(&json, "originalLanguage");
+            list(json.get("spokenLanguages").unwrap_or(&Value::Null))
+                .iter()
+                .find(|l| s(l, "iso_639_1") == code)
+                .map(|l| s(l, "englishName"))
+                .filter(|n| !n.is_empty())
+                .unwrap_or(code)
+        },
+        countries: names(&json, "productionCountries", "name"),
+        studios: names(&json, "productionCompanies", "name"),
+        networks: names(&json, "networks", "name"),
+        keywords: list(json.pointer("/keywords").unwrap_or(&Value::Null))
+            .iter()
+            .chain(list(
+                json.pointer("/keywords/results").unwrap_or(&Value::Null),
+            ))
+            .map(|k| s(k, "name"))
+            .filter(|n| !n.is_empty())
+            .collect(),
+        crew: key_crew(&json),
+        cast: people(&json),
+        trailer: list(json.pointer("/relatedVideos").unwrap_or(&Value::Null))
+            .iter()
+            .find(|v| s(v, "type") == "Trailer" && s(v, "site") == "YouTube")
+            .map(|v| s(v, "key"))
+            .filter(|k| !k.is_empty()),
         media,
     })
 }
@@ -895,6 +1032,38 @@ mod tests {
         let items = browse(&fake, &config(), "/discover/movies/genre/28").unwrap();
         assert_eq!(items[0].title, "A");
         assert_eq!(items[0].kind, MediaType::Movie);
+    }
+
+    #[test]
+    fn details_carry_crew_cast_and_facts() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/movie/9",
+            200,
+            r#"{"id":9,"title":"Dune","releaseDate":"2021-09-15","status":"Released",
+               "revenue":400,"budget":165,"originalLanguage":"en",
+               "spokenLanguages":[{"iso_639_1":"en","englishName":"English"}],
+               "productionCountries":[{"name":"United States"}],
+               "productionCompanies":[{"name":"Legendary"}],
+               "keywords":[{"id":1,"name":"desert"}],
+               "credits":{"cast":[{"name":"A","character":"Paul","profilePath":"/p.jpg"}],
+                 "crew":[{"name":"D V","job":"Director"},{"name":"D V","job":"Screenplay"},
+                         {"name":"X","job":"Gaffer"},{"name":"E","job":"Editor"}]},
+               "relatedVideos":[{"site":"YouTube","type":"Trailer","key":"abc"}]}"#,
+        );
+        let d = details(&fake, &config(), MediaType::Movie, 9).unwrap();
+        assert_eq!(d.language, "English");
+        assert_eq!(d.keywords, vec!["desert"]);
+        assert_eq!(
+            d.crew,
+            vec![
+                ("D V".to_owned(), "Director, Screenplay".to_owned()),
+                ("E".to_owned(), "Editor".to_owned())
+            ]
+        );
+        assert_eq!(d.cast[0].role, "Paul");
+        assert_eq!(d.trailer.as_deref(), Some("abc"));
+        assert_eq!((d.revenue, d.budget), (400, 165));
     }
 
     #[test]

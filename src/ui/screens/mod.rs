@@ -23,6 +23,7 @@ pub mod shelf;
 pub mod sites;
 pub mod sonarr;
 pub mod stats;
+pub mod title;
 
 use super::{Screen, app::Section};
 

@@ -314,6 +314,7 @@ impl Discover {
                                     title: &m.title,
                                     sub: format::year_rated(&m.year, &m.certification),
                                     series: m.kind == MediaType::Tv,
+                                    badge: true,
                                     status: m.status,
                                 })
                                 .collect();

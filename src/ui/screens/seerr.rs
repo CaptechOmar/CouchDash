@@ -4,11 +4,8 @@ use super::common::{
     TabEvent, Tabs, Tile, list, list_move, not_set_up, not_set_up_key, poster_grid, public_poster,
     synopsis,
 };
-use super::radarr::{action_row, detail_layout};
 use crate::core::config::ServiceKind;
-use crate::domain::seerr::{
-    self, Details, Filter, Issue, Media, MediaType, Request, availability_label,
-};
+use crate::domain::seerr::{self, Filter, Issue, Media, MediaType, Request, availability_label};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{
     Action, Ctx, Key, Screen, format,
@@ -21,7 +18,7 @@ use crate::ui::{
 
 const KIND: ServiceKind = ServiceKind::Seerr;
 
-fn status_color(status: i64) -> crate::graphics::renderer::Color {
+pub(super) fn status_color(status: i64) -> crate::graphics::renderer::Color {
     match status {
         5 => ACCENT,
         4 => BLUE,
@@ -626,154 +623,7 @@ impl Screen for SearchResults {
     }
 }
 
-/// A movie or series from Seerr with request actions.
-pub struct MediaDetail {
-    media: Media,
-    details: Loader<Details>,
-    started: bool,
-}
-
-impl MediaDetail {
-    pub fn new(media: Media) -> Self {
-        Self {
-            media,
-            details: Loader::default(),
-            started: false,
-        }
-    }
-}
-
-impl Screen for MediaDetail {
-    fn point(&mut self, hit: crate::ui::Hit, _ctx: &mut Ctx) -> bool {
-        hit.zone == crate::ui::zone::BUTTONS
-    }
-
-    fn update(&mut self, ctx: &mut Ctx) {
-        self.details.poll(ctx.jobs);
-        if !self.started || self.details.due(ctx.jobs, ctx.time, 600.) {
-            self.started = true;
-            let (c, kind, id) = (
-                ctx.config(KIND).clone(),
-                self.media.kind,
-                self.media.tmdb_id,
-            );
-            self.details
-                .request(ctx.jobs, ctx.time, move |t| seerr::details(t, &c, kind, id));
-        }
-    }
-
-    fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
-        match key {
-            Key::Back => Action::Pop,
-            Key::Ok => {
-                let media = self.details.data.as_ref().map_or(&self.media, |d| &d.media);
-                if media.status == 5 {
-                    return Action::Toast("Already available".into());
-                }
-                let config = ctx.config(KIND).clone();
-                let (kind, id, title) = (media.kind, media.tmdb_id, media.title.clone());
-                if kind == MediaType::Movie {
-                    return Action::Push(Box::new(Menu::confirm(
-                        format!("Request {title}?"),
-                        "Request",
-                        move |ctx| {
-                            ctx.jobs.action("Requested", move |t| {
-                                seerr::request(t, &config, kind, id, &[])
-                            });
-                            Action::None
-                        },
-                    )));
-                }
-                let seasons = self
-                    .details
-                    .data
-                    .as_ref()
-                    .map(|d| d.seasons.clone())
-                    .unwrap_or_default();
-                Action::Push(Box::new(SeasonPicker::new(title, id, seasons)))
-            }
-            _ => Action::None,
-        }
-    }
-
-    fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        let media = self
-            .details
-            .data
-            .as_ref()
-            .map_or(self.media.clone(), |d| d.media.clone());
-        let poster = public_poster(ctx, media.poster.as_deref());
-        let mut meta = vec![if media.kind == MediaType::Movie {
-            "Movie".to_owned()
-        } else {
-            "Series".to_owned()
-        }];
-        if !media.year.is_empty() {
-            meta.push(media.year.clone());
-        }
-        let rated = self
-            .details
-            .data
-            .as_ref()
-            .map(|d| {
-                crate::domain::discover::pick_certification(
-                    &d.certifications,
-                    ctx.settings.rating_country(),
-                )
-            })
-            .filter(|c| !c.is_empty())
-            .unwrap_or_else(|| media.certification.clone());
-        if !rated.is_empty() {
-            meta.push(rated);
-        }
-        if let Some(d) = &self.details.data {
-            if d.runtime > 0 {
-                meta.push(format::runtime(d.runtime));
-            }
-            if !d.seasons.is_empty() {
-                meta.push(format!("{} seasons", d.seasons.len()));
-            }
-        }
-        if media.rating > 0. {
-            meta.push(format!("Rating {:.1}", media.rating));
-        }
-        let mut chips = Vec::new();
-        let label = availability_label(media.status);
-        if !label.is_empty() {
-            chips.push((label.to_owned(), status_color(media.status)));
-        }
-        if let Some(d) = &self.details.data
-            && !d.genres.is_empty()
-        {
-            chips.push((
-                d.genres
-                    .iter()
-                    .take(3)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-                MUTED,
-            ));
-        }
-        let y = detail_layout(
-            r,
-            ctx,
-            poster,
-            &media.title,
-            &meta.join("  ·  "),
-            &chips,
-            &media.overview,
-        );
-        let button = if media.status == 5 {
-            ("checkmark-circle-outline", "Available".to_owned())
-        } else if media.kind == MediaType::Movie {
-            ("add-circle-outline", "Request".to_owned())
-        } else {
-            ("add-circle-outline", "Request seasons…".to_owned())
-        };
-        action_row(r, ctx, y.min(900.), &[button], 0);
-    }
-}
+pub use super::title::MediaDetail;
 
 /// Choose seasons to request.
 pub struct SeasonPicker {
