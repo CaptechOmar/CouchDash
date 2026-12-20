@@ -177,6 +177,8 @@ pub struct Dashboard {
     ring: Option<(Rect, f32)>,
     /// How far each card has grown (0 to 1); the focused one eases up, the others ease back.
     grows: [f32; SLOTS],
+    /// The same for the four dashdot widgets, which are focused one at a time.
+    dd_grows: [f32; 4],
     grow_time: f64,
     ring_time: f64,
 }
@@ -286,6 +288,7 @@ impl Dashboard {
             // The search bar, then the buttons.
             // The search bar, the buttons, then Customise.
             Card::Quick => Self::quick_buttons(ctx).len() + 2,
+            Card::Service(ServiceKind::Dashdot) => 4,
             Card::Service(_) => 1,
             _ => 0,
         }
@@ -1040,6 +1043,11 @@ impl Screen for Dashboard {
         let dt = (ctx.time - self.grow_time).clamp(0., 0.1);
         self.grow_time = ctx.time;
         let k = 1. - (-dt * 14.).exp() as f32;
+        let on_dashdot = cards.get(self.focus) == Some(&Card::Service(ServiceKind::Dashdot));
+        let at = self.columns[self.focus.min(SLOTS - 1)];
+        for (n, g) in self.dd_grows.iter_mut().enumerate() {
+            *g += (if on_dashdot && n == at { 1. } else { 0. } - *g) * k;
+        }
         for (n, g) in self.grows.iter_mut().enumerate() {
             *g += (if n == self.focus { 1. } else { 0. } - *g) * k;
         }
@@ -1094,7 +1102,14 @@ impl Screen for Dashboard {
                     let by = GROW * self.grows[i.min(SLOTS - 1)];
                     let shown =
                         Rect::new(rect.x - by, rect.y - by, rect.w + 2. * by, rect.h + 2. * by);
-                    if *kind == ServiceKind::Dashdot && self.services.draw_dashdot(r, ctx, rect, by)
+                    if *kind == ServiceKind::Dashdot
+                        && self.services.draw_dashdot(
+                            r,
+                            ctx,
+                            rect,
+                            self.dd_grows,
+                            crate::ui::zone::ROWS + i as u16,
+                        )
                     {
                         continue;
                     }

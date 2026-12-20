@@ -319,8 +319,15 @@ impl Services {
     }
 
     /// The dashdot row: a title, then four frosted widgets (CPU, memory, network, storage) that
-    /// grow by `by` pixels on every side while the row is focused. False while there is no data.
-    pub fn draw_dashdot(&self, r: &mut Renderer, ctx: &Ctx, rect: Rect, by: f32) -> bool {
+    /// grow (each by its own `grows` factor, 0 to 1) while it is the focused one. False while there is no data.
+    pub fn draw_dashdot(
+        &self,
+        r: &mut Renderer,
+        ctx: &Ctx,
+        rect: Rect,
+        grows: [f32; 4],
+        zone: u16,
+    ) -> bool {
         let Some((info, load)) = &self.dashdot.data else {
             return false;
         };
@@ -352,6 +359,7 @@ impl Services {
                 .collect()
         };
         let cell = |n: usize| {
+            let by = super::dashboard::GROW * grows[n];
             Rect::new(
                 rect.x + n as f32 * (unit + gap) - by,
                 top - by,
@@ -361,13 +369,10 @@ impl Services {
         };
         let panel = |r: &mut Renderer, n: usize, icon: &str, name: &str| {
             let c = cell(n);
+            let plain = Rect::new(rect.x + n as f32 * (unit + gap), top, unit, rect.h - 62.);
+            crate::ui::hit(plain, zone, n);
             frost(r, c);
-            r.border(
-                c,
-                RADIUS,
-                2.,
-                TEXT.alpha(0.34 * by / super::dashboard::GROW),
-            );
+            r.border(c, RADIUS, 2., TEXT.alpha(0.34 * grows[n]));
             ctx.icons
                 .draw(r, icon, Rect::new(c.x + 26., c.y + 22., 38., 38.), TEXT);
             widgets::text(r, c.x + 78., c.y + 24., name, H2, Weight::Semibold, TEXT);
