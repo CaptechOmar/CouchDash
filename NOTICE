@@ -31,6 +31,8 @@ Data sources and trademarks:
   assets/ui-icons/rotten-tomatoes.png) is the Rotten Tomatoes logo supplied by
   the project owner, used only to label that score. It is a trademark of
   Fandango/Rotten Tomatoes and is not covered by this project's license.
+- Material Design Icons (Pictogrammers), Apache-2.0: the CPU, memory, hard disk and
+  network icons (assets/ui-icons/mdi-*.png, licence in assets/ui-icons/LICENSE-mdi).
 - The request and watchlist icons (assets/ui-icons/request.png and
   watchlist.png) were supplied by the project owner; their original source and
   license are to be confirmed.

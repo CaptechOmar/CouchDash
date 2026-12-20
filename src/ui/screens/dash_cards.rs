@@ -190,7 +190,7 @@ fn mbps(v: f64) -> String {
 
 /// A thin horizontal gauge, `fraction` full.
 fn meter(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
-    r.rounded(rect, rect.h / 2., TRACK);
+    r.rounded(rect, rect.h / 2., TEXT.alpha(0.14));
     let w = (rect.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { rect.h } else { 0. });
     if w > 0. {
         r.rounded(Rect::new(rect.x, rect.y, w, rect.h), rect.h / 2., color);
@@ -303,6 +303,12 @@ impl Services {
             myspeed_card(r, ctx, rect, o);
             return;
         }
+        if kind == ServiceKind::Qbittorrent
+            && let Some(o) = &self.qbittorrent.data
+        {
+            qbittorrent_card(r, ctx, rect, o);
+            return;
+        }
         let title = self.title(kind);
         let body = widgets::card(r, ctx.icons, rect, icon, from, &title);
         if ready {
@@ -310,6 +316,243 @@ impl Services {
         } else {
             widgets::status(r, ctx.icons, rect.x + 30., body, loading, error, false);
         }
+    }
+
+    /// The dashdot row: a title, then four frosted widgets (CPU, memory, network, storage) that
+    /// grow by `by` pixels on every side while the row is focused. False while there is no data.
+    pub fn draw_dashdot(&self, r: &mut Renderer, ctx: &Ctx, rect: Rect, by: f32) -> bool {
+        let Some((info, load)) = &self.dashdot.data else {
+            return false;
+        };
+        widgets::text(r, rect.x, rect.y, "Server", H2, Weight::Semibold, TEXT);
+        let detail = if info.os.is_empty() {
+            String::new()
+        } else if info.uptime > 0 {
+            format!("{} · up {}", info.os, uptime(info.uptime))
+        } else {
+            info.os.clone()
+        };
+        widgets::text_right(
+            r,
+            rect.right(),
+            rect.y + 6.,
+            &detail,
+            BODY,
+            Weight::Regular,
+            MUTED,
+        );
+
+        let gap = 24.;
+        let top = rect.y + 62.;
+        let unit = (rect.w - gap * 3.) / 4.;
+        let history = |f: fn(&Sample) -> f64, scale: f64| -> Vec<f64> {
+            self.samples
+                .iter()
+                .map(|s| (f(s) / scale).clamp(0., 1.))
+                .collect()
+        };
+        let cell = |n: usize| {
+            Rect::new(
+                rect.x + n as f32 * (unit + gap) - by,
+                top - by,
+                unit + 2. * by,
+                rect.h - 62. + 2. * by,
+            )
+        };
+        let panel = |r: &mut Renderer, n: usize, icon: &str, name: &str| {
+            let c = cell(n);
+            frost(r, c);
+            r.border(
+                c,
+                RADIUS,
+                2.,
+                TEXT.alpha(0.34 * by / super::dashboard::GROW),
+            );
+            ctx.icons
+                .draw(r, icon, Rect::new(c.x + 26., c.y + 22., 38., 38.), TEXT);
+            widgets::text(r, c.x + 78., c.y + 24., name, H2, Weight::Semibold, TEXT);
+            c
+        };
+        let key = |r: &mut Renderer, x: f32, y: f32, color: Color, label: &str| {
+            r.rounded(Rect::new(x, y + 10., 16., 16.), 8., color);
+            widgets::text(r, x + 28., y, label, BODY, Weight::Regular, MUTED);
+        };
+        let chart = |c: Rect| {
+            Rect::new(
+                c.x + 26.,
+                c.y + 168.,
+                c.w - 52.,
+                (c.h - 168. - 24.).max(40.),
+            )
+        };
+
+        // CPU
+        let c = panel(r, 0, "mdi-cpu-64-bit", "CPU");
+        if let Some(t) = load.temp {
+            widgets::text_right(
+                r,
+                c.right() - 26.,
+                c.y + 28.,
+                &format!("{t:.0}°C"),
+                BODY,
+                Weight::Semibold,
+                ORANGE,
+            );
+        }
+        widgets::text(
+            r,
+            c.x + 26.,
+            c.y + 80.,
+            &pct(load.cpu),
+            TITLE,
+            Weight::Semibold,
+            TEXT,
+        );
+        key(r, c.x + 26., c.y + 136., CPU, "Usage");
+        stats::smooth_line(
+            r,
+            chart(c),
+            &history(|s| s.cpu, 1.),
+            0.,
+            CPU,
+            1.,
+            true,
+            false,
+        );
+
+        // Memory
+        let ram = load.ram.and_then(|u| percent(u, info.ram_total));
+        let c = panel(r, 1, "mdi-memory", "Memory");
+        if let Some(used) = load.ram {
+            let text = format!(
+                "{} / {}",
+                format::bytes(used),
+                format::bytes(info.ram_total)
+            );
+            widgets::text_right(
+                r,
+                c.right() - 26.,
+                c.y + 28.,
+                &text,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+        }
+        widgets::text(
+            r,
+            c.x + 26.,
+            c.y + 80.,
+            &pct(ram),
+            TITLE,
+            Weight::Semibold,
+            TEXT,
+        );
+        key(r, c.x + 26., c.y + 136., MEMORY, "Used");
+        stats::smooth_line(
+            r,
+            chart(c),
+            &history(|s| s.ram, 1.),
+            0.,
+            MEMORY,
+            1.,
+            true,
+            false,
+        );
+
+        // Network, measured against the busiest reading remembered so the lines adapt.
+        let peak = self
+            .samples
+            .iter()
+            .flat_map(|s| [s.down, s.up])
+            .chain(load.down)
+            .chain(load.up)
+            .fold(NET_FLOOR, f64::max);
+        let c = panel(r, 2, "mdi-lan", "Network");
+        let half = (c.w - 52.) / 2.;
+        for (n, (value, name, color)) in
+            [(load.down, "Download", GREEN), (load.up, "Upload", YELLOW)]
+                .into_iter()
+                .enumerate()
+        {
+            let x = c.x + 26. + n as f32 * half;
+            widgets::fitted(
+                r,
+                x,
+                c.y + 84.,
+                &rate(value),
+                H2,
+                Weight::Semibold,
+                TEXT,
+                half - 10.,
+            );
+            key(r, x, c.y + 136., color, name);
+        }
+        stats::smooth_line(
+            r,
+            chart(c),
+            &history(|s| s.down, peak),
+            0.,
+            GREEN,
+            1.,
+            true,
+            false,
+        );
+        stats::smooth_line(
+            r,
+            chart(c),
+            &history(|s| s.up, peak),
+            0.,
+            YELLOW,
+            1.,
+            true,
+            false,
+        );
+
+        // Storage, each drive on its own line.
+        let c = panel(r, 3, "mdi-harddisk", "Storage");
+        for (n, d) in info.drives.iter().take(4).enumerate() {
+            let used = load.drives.get(n).copied();
+            let fraction = used.and_then(|u| percent(u, d.size)).unwrap_or(0.);
+            let y = c.y + 84. + n as f32 * 46.;
+            widgets::fitted(
+                r,
+                c.x + 26.,
+                y,
+                &d.name,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+                120.,
+            );
+            meter(
+                r,
+                Rect::new(c.x + 160., y + 8., (c.w - 160. - 26. - 70.).max(20.), 14.),
+                fraction / 100.,
+                ORANGE,
+            );
+            widgets::text_right(
+                r,
+                c.right() - 26.,
+                y,
+                &used.map_or("-".into(), |_| format!("{fraction:.0}%")),
+                SMALL,
+                Weight::Semibold,
+                TEXT,
+            );
+        }
+        if info.drives.is_empty() {
+            widgets::text(
+                r,
+                c.x + 26.,
+                c.y + 84.,
+                "No drive information",
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+        }
+        true
     }
 
     fn title(&self, kind: ServiceKind) -> String {
@@ -659,7 +902,7 @@ fn adguard_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &adguard::Overview) 
         centre,
         48.,
         10.,
-        Color::rgb(0x1a1e24),
+        TEXT.alpha(0.2),
         &[(s.percent / 100., DASH_MEMORY)],
     );
     let pct = format!("{:.1}%", s.percent);
@@ -856,6 +1099,122 @@ fn myspeed_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &myspeed::Overview) 
                 MUTED,
             );
         }
+    }
+}
+
+/// The qBittorrent card, like the AdGuard one: frosted glass, the connection badge, speeds with
+/// colour keys, counts, and the running downloads with a see-through progress bar.
+fn qbittorrent_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &qbittorrent::Overview) {
+    frost(r, rect);
+    ctx.icons.draw(
+        r,
+        "download-outline",
+        Rect::new(rect.x + 30., rect.y + 24., 40., 40.),
+        TEXT,
+    );
+    widgets::text(
+        r,
+        rect.x + 86.,
+        rect.y + 28.,
+        "qBittorrent",
+        H2,
+        Weight::Semibold,
+        TEXT,
+    );
+    let (label, color) = match o.connection.as_str() {
+        "connected" => ("CONNECTED", ACCENT),
+        "firewalled" => ("FIREWALLED", ORANGE),
+        _ => ("DISCONNECTED", RED),
+    };
+    let tw = r.measure(label, SMALL, Weight::Semibold);
+    let badge = Rect::new(rect.right() - 30. - tw - 74., rect.y + 22., tw + 74., 48.);
+    r.rounded(badge, 14., color.alpha(0.16));
+    ctx.icons.draw(
+        r,
+        "download-outline",
+        Rect::new(badge.x + 14., badge.y + 10., 28., 28.),
+        color,
+    );
+    widgets::text(
+        r,
+        badge.x + 52.,
+        badge.y + 11.,
+        label,
+        SMALL,
+        Weight::Semibold,
+        color,
+    );
+
+    let active: Vec<&qbittorrent::Torrent> = o
+        .torrents
+        .iter()
+        .filter(|t| t.phase() == Phase::Downloading)
+        .collect();
+    let seeding = o
+        .torrents
+        .iter()
+        .filter(|t| t.phase() == Phase::Seeding)
+        .count();
+    let y = rect.y + 98.;
+    let col = (rect.w - 60.) / 4.;
+    let stats = [
+        (format::speed(o.down as f64), "Download", Some(DASH_GREEN)),
+        (format::speed(o.up as f64), "Upload", Some(DASH_YELLOW)),
+        (active.len().to_string(), "Downloading", None),
+        (seeding.to_string(), "Seeding", None),
+    ];
+    for (n, (value, name, key)) in stats.iter().enumerate() {
+        let x = rect.x + 30. + n as f32 * col;
+        widgets::fitted(r, x, y, value, TITLE, Weight::Semibold, TEXT, col - 16.);
+        let mut nx = x;
+        if let Some(key) = key {
+            r.rounded(Rect::new(x, y + 66., 16., 16.), 8., *key);
+            nx += 28.;
+        }
+        widgets::text(r, nx, y + 56., name, BODY, Weight::Regular, MUTED);
+    }
+
+    let below = Rect::new(
+        rect.x + 30.,
+        y + 112.,
+        rect.w - 60.,
+        (rect.bottom() - y - 112. - 20.).max(40.),
+    );
+    if active.is_empty() {
+        widgets::text(
+            r,
+            below.x,
+            below.y + 6.,
+            "Nothing downloading right now",
+            BODY,
+            Weight::Regular,
+            MUTED,
+        );
+    }
+    for (n, t) in active.iter().take(2).enumerate() {
+        let ty = below.y + n as f32 * 44.;
+        let name_w = below.w * 0.55;
+        widgets::fitted(r, below.x, ty, &t.name, BODY, Weight::Regular, TEXT, name_w);
+        meter(
+            r,
+            Rect::new(
+                below.x + name_w + 24.,
+                ty + 12.,
+                below.w - name_w - 120.,
+                14.,
+            ),
+            t.progress,
+            DASH_GREEN,
+        );
+        widgets::text_right(
+            r,
+            below.right(),
+            ty,
+            &format!("{:.0}%", t.progress * 100.),
+            BODY,
+            Weight::Semibold,
+            TEXT,
+        );
     }
 }
 

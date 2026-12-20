@@ -370,17 +370,18 @@ pub fn donut(
         edges.push((total.min(1.), *color));
     }
     let mid = radius - thick / 2.;
-    // The whole track first, so the coloured part sits cleanly on top of it.
-    for k in 0..steps {
-        let a =
-            (k as f32 + 0.5) / steps as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-        let (x, y) = (centre.0 + mid * a.cos(), centre.1 + mid * a.sin());
-        r.rounded(
-            Rect::new(x - thick / 2., y - thick / 2., thick, thick),
-            thick / 2.,
-            track,
-        );
-    }
+    // The whole track first, as one ring, so a see-through track has no overlaps.
+    r.border(
+        Rect::new(
+            centre.0 - radius,
+            centre.1 - radius,
+            radius * 2.,
+            radius * 2.,
+        ),
+        radius,
+        thick,
+        track,
+    );
     for k in 0..steps {
         let f = (k as f64 + 0.5) / steps as f64;
         let Some((_, color)) = edges.iter().find(|(end, _)| f < *end) else {
