@@ -306,12 +306,18 @@ pub fn poster_with(
     }
 }
 
-/// A list row background; focused rows are lighter and ringed.
+/// A list row background: frosted glass like the cards; a focused row is lighter with a
+/// brighter edge.
 pub fn row(r: &mut Renderer, rect: Rect, focused: bool) {
-    r.rounded(rect, 14., if focused { PANEL_HI } else { PANEL });
-    if focused {
-        focus_ring(r, rect, 14.);
-    }
+    let radius = RADIUS.min(rect.h / 2.);
+    r.rounded(rect, radius, BG.alpha(0.42));
+    let (top, bottom, edge) = if focused {
+        (0.2, 0.1, 0.55)
+    } else {
+        (0.1, 0.03, 0.16)
+    };
+    r.gradient(rect, radius, TEXT.alpha(top), TEXT.alpha(bottom));
+    r.border(rect, radius, 2., TEXT.alpha(edge));
 }
 
 pub fn button(r: &mut Renderer, icons: &Icons, rect: Rect, icon: &str, label: &str, focused: bool) {

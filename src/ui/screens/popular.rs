@@ -57,6 +57,8 @@ pub struct State {
     stepped: f64,
     info: Loader<HeroInfo>,
     watch: Loader<Vec<(MediaType, i64)>>,
+    /// Where requests can go (quality profiles, folders): films, then series.
+    options: [Loader<seerr::RequestOptions>; 2],
     backdrop: super::common::Backdrop,
 }
 
@@ -148,6 +150,15 @@ impl State {
                     .request(ctx.jobs, now, move |tr| seerr::hero_info(tr, &c, kind, id));
             }
         }
+        for (n, kind) in [MediaType::Movie, MediaType::Tv].into_iter().enumerate() {
+            self.options[n].poll(ctx.jobs);
+            if self.options[n].due(ctx.jobs, now, 1800.) {
+                let c = c.clone();
+                self.options[n].request(ctx.jobs, now, move |tr| {
+                    seerr::request_options(tr, &c, kind)
+                });
+            }
+        }
         if self.watch.due(ctx.jobs, now, 60.) {
             self.watch
                 .request(ctx.jobs, now, move |tr| seerr::watchlist(tr, &c));
@@ -185,10 +196,10 @@ impl State {
             2 | 3 => Action::Toast("Already requested".into()),
             4 | 5 => Action::Toast("Already available".into()),
             _ => {
-                ctx.jobs.action(format!("Requested {name}"), move |tr| {
-                    seerr::request(tr, &c, kind, id, &[])
-                });
-                Action::None
+                let options = self.options[usize::from(kind == MediaType::Tv)]
+                    .data
+                    .clone();
+                super::title::request_flow(ctx, kind, id, &name, Vec::new(), options)
             }
         })
     }

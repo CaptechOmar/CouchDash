@@ -6,7 +6,9 @@ use super::popular::glass_button;
 use super::seerr::{SearchResults, SeasonPicker, status_color};
 use super::shelf::{self, Poster};
 use crate::core::config::ServiceKind;
-use crate::domain::seerr::{self, Details, Media, MediaType, RequestOptions, availability_label};
+use crate::domain::seerr::{
+    self, Details, Media, MediaType, Ratings, RequestOptions, availability_label,
+};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{
     Action, Ctx, Key, Screen, format,
@@ -20,7 +22,9 @@ const KIND: ServiceKind = ServiceKind::Seerr;
 /// Height of the backdrop, poster and buttons at the top.
 const HERO: f32 = 640.;
 /// Height of the crew and details block under it.
-const INFO: f32 = 560.;
+const INFO: f32 = 480.;
+/// Height of the scores row at the top of the details card.
+const SCORES_H: f32 = 76.;
 const BETWEEN: f32 = 24.;
 const SEASON_H: f32 = 84.;
 const SEASON_OPEN: f32 = 76.;
@@ -31,6 +35,13 @@ const ZONE_SEASON: u16 = crate::ui::zone::CONTENT;
 /// Height of the collection banner above the details card, with its gap.
 const COLLECTION_H: f32 = 100.;
 const ZONE_COLLECTION: u16 = crate::ui::zone::ROWS + 3;
+
+/// A value in the details card.
+enum Fact {
+    Text(String),
+    /// Production countries: (ISO code, name), each drawn with its flag.
+    Countries(Vec<(String, String)>),
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Item {
@@ -49,6 +60,7 @@ pub struct MediaDetail {
     similar: Loader<Vec<Media>>,
     watch: Loader<Vec<(MediaType, i64)>>,
     options: Loader<RequestOptions>,
+    ratings: Loader<Ratings>,
     started: bool,
     focus: usize,
     button: usize,
@@ -68,6 +80,7 @@ impl MediaDetail {
             similar: Loader::default(),
             watch: Loader::default(),
             options: Loader::default(),
+            ratings: Loader::default(),
             started: false,
             focus: 0,
             button: 0,
@@ -101,13 +114,102 @@ impl MediaDetail {
             .and_then(|d| d.collection.as_ref())
     }
 
-    /// Height of the crew and details block, taller when a collection banner tops the card.
-    fn info_h(&self) -> f32 {
-        INFO + if self.collection().is_some() {
-            COLLECTION_H
-        } else {
-            0.
+    /// The scores to show at the top of the details card: (icon, label, value).
+    fn scores(&self, media: &Media) -> Vec<(Option<&'static str>, &'static str, String)> {
+        let mut out = Vec::new();
+        if let Some(r) = self.ratings.data.as_ref() {
+            if let Some(v) = r.critics {
+                out.push((Some("rotten-tomatoes"), "Critics", format!("{v}%")));
+            }
+            if let Some(v) = r.audience {
+                out.push((None, "Audience", format!("{v}%")));
+            }
         }
+        if media.rating > 0. {
+            out.push((None, "TMDB", format!("{:.0}%", media.rating * 10.)));
+        }
+        out
+    }
+
+    /// The rows of the details card.
+    fn facts(&self, media: &Media) -> Vec<(&'static str, Fact)> {
+        let Some(d) = self.details.data.as_ref() else {
+            return Vec::new();
+        };
+        let list =
+            |v: &[String]| Fact::Text(v.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
+        let mut rows = Vec::new();
+        if !d.status_text.is_empty() {
+            rows.push(("Status", Fact::Text(d.status_text.clone())));
+        }
+        if !d.date.is_empty() {
+            let label = if media.kind == MediaType::Tv {
+                "First Air Date"
+            } else {
+                "Release Date"
+            };
+            rows.push((label, Fact::Text(long_date(&d.date))));
+        }
+        if d.revenue > 0 {
+            rows.push(("Revenue", Fact::Text(money(d.revenue))));
+        }
+        if d.budget > 0 {
+            rows.push(("Budget", Fact::Text(money(d.budget))));
+        }
+        if !d.language.is_empty() {
+            rows.push(("Original Language", Fact::Text(d.language.clone())));
+        }
+        if !d.countries.is_empty() {
+            let pairs = d
+                .countries
+                .iter()
+                .enumerate()
+                .map(|(n, name)| {
+                    (
+                        d.country_codes.get(n).cloned().unwrap_or_default(),
+                        name.clone(),
+                    )
+                })
+                .take(3)
+                .collect();
+            rows.push(("Production Countries", Fact::Countries(pairs)));
+        }
+        if !d.studios.is_empty() {
+            rows.push(("Studios", list(&d.studios)));
+        }
+        if !d.networks.is_empty() {
+            rows.push(("Network", list(&d.networks)));
+        }
+        rows
+    }
+
+    fn card_height(&self, media: &Media) -> f32 {
+        let scores = if self.scores(media).is_empty() {
+            0.
+        } else {
+            SCORES_H
+        };
+        let rows: f32 = self
+            .facts(media)
+            .iter()
+            .map(|(_, f)| match f {
+                Fact::Countries(c) => 54. * c.len().max(1) as f32,
+                Fact::Text(_) => 54.,
+            })
+            .sum();
+        scores + rows + 48.
+    }
+
+    /// Height of the crew and details block: as tall as the details card, and taller when a
+    /// collection banner tops it.
+    fn info_h(&self) -> f32 {
+        let card = self.card_height(&self.shown()) + 40.;
+        card.max(INFO)
+            + if self.collection().is_some() {
+                COLLECTION_H
+            } else {
+                0.
+            }
     }
 
     fn seasons(&self) -> usize {
@@ -267,6 +369,7 @@ impl Screen for MediaDetail {
         self.similar.poll(ctx.jobs);
         self.watch.poll(ctx.jobs);
         self.options.poll(ctx.jobs);
+        self.ratings.poll(ctx.jobs);
         let (c, kind, id) = (
             ctx.config(KIND).clone(),
             self.media.kind,
@@ -289,6 +392,11 @@ impl Screen for MediaDetail {
             self.similar.request(ctx.jobs, ctx.time, move |t| {
                 seerr::related(t, &c, kind, id, true)
             });
+        }
+        if self.ratings.due(ctx.jobs, ctx.time, 3600.) {
+            let c = c.clone();
+            self.ratings
+                .request(ctx.jobs, ctx.time, move |t| seerr::ratings(t, &c, kind, id));
         }
         if self.options.due(ctx.jobs, ctx.time, 1800.) {
             let c = c.clone();
@@ -397,13 +505,7 @@ impl Screen for MediaDetail {
         if let Some(t) = public_poster(ctx, media.backdrop.as_deref()) {
             let left = x - 40.;
             let art = Rect::new(left, -off, 1920. - left, 600.);
-            const STRIPS: usize = 24;
-            let step = art.h / STRIPS as f32;
-            for n in 0..STRIPS {
-                let fade = 1. - n as f32 / STRIPS as f32;
-                let strip = Rect::new(art.x, art.y + n as f32 * step, art.w, step + 1.);
-                r.image_part(t, art, strip, 0., TEXT.alpha(0.5 * fade * fade));
-            }
+            r.image_fade(t, art, TEXT.alpha(0.5), TEXT.alpha(0.));
         }
 
         // Poster.
@@ -606,7 +708,7 @@ impl Screen for MediaDetail {
                 );
                 kx += kw + 10.;
             }
-            let mut card = Rect::new(x + w - DETAILS_W, iy, DETAILS_W, INFO - 40.);
+            let mut card = Rect::new(x + w - DETAILS_W, iy, DETAILS_W, self.card_height(&media));
             if let Some((_, name)) = self.collection() {
                 let banner = Rect::new(card.x, iy, DETAILS_W, COLLECTION_H - 20.);
                 crate::ui::hit(banner, ZONE_COLLECTION, 0);
@@ -640,74 +742,82 @@ impl Screen for MediaDetail {
                 card.y += COLLECTION_H;
             }
             widgets::frost(r, card);
-            let mut rows: Vec<(&str, String)> = Vec::new();
-            if media.rating > 0. {
-                rows.push(("TMDB Score", format!("{:.0}%", media.rating * 10.)));
+            let scores = self.scores(&media);
+            let facts = self.facts(&media);
+            let mut ry = card.y + 24.;
+            if !scores.is_empty() {
+                // Each score: its logo (or a name where there is none yet) and the value.
+                let parts: Vec<(f32, f32)> = scores
+                    .iter()
+                    .map(|(icon, label, value)| {
+                        let lead = if icon.is_some() {
+                            44.
+                        } else {
+                            r.measure(label, SMALL, Weight::Semibold) + 10.
+                        };
+                        (lead, r.measure(value, BODY, Weight::Semibold))
+                    })
+                    .collect();
+                let total: f32 =
+                    parts.iter().map(|(a, b)| a + b).sum::<f32>() + 40. * (parts.len() - 1) as f32;
+                let mut sx = card.x + (card.w - total) / 2.;
+                for ((icon, label, value), (lead, vw)) in scores.iter().zip(&parts) {
+                    match icon {
+                        Some(i) => ctx.icons.draw(r, i, Rect::new(sx, ry - 4., 34., 34.), TEXT),
+                        None => {
+                            widgets::text(r, sx, ry + 2., label, SMALL, Weight::Semibold, MUTED);
+                        }
+                    }
+                    widgets::text(r, sx + lead, ry, value, BODY, Weight::Semibold, TEXT);
+                    sx += lead + vw + 40.;
+                }
+                ry += SCORES_H;
+                r.fill(
+                    Rect::new(card.x + 20., ry - 22., card.w - 40., 1.5),
+                    TEXT.alpha(0.12),
+                );
             }
-            if !d.status_text.is_empty() {
-                rows.push(("Status", d.status_text.clone()));
-            }
-            if !d.date.is_empty() {
-                rows.push((
-                    if media.kind == MediaType::Tv {
-                        "First Air Date"
-                    } else {
-                        "Release Date"
-                    },
-                    long_date(&d.date),
-                ));
-            }
-            if d.revenue > 0 {
-                rows.push(("Revenue", money(d.revenue)));
-            }
-            if d.budget > 0 {
-                rows.push(("Budget", money(d.budget)));
-            }
-            if !d.language.is_empty() {
-                rows.push(("Original Language", d.language.clone()));
-            }
-            if !d.countries.is_empty() {
-                rows.push(("Production Countries", d.countries.join(", ")));
-            }
-            if !d.studios.is_empty() {
-                rows.push((
-                    "Studios",
-                    d.studios
-                        .iter()
-                        .take(3)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ));
-            }
-            if !d.networks.is_empty() {
-                rows.push((
-                    "Network",
-                    d.networks
-                        .iter()
-                        .take(3)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ));
-            }
-            for (n, (label, value)) in rows.iter().enumerate() {
-                let ry = card.y + 24. + n as f32 * 54.;
+            for (label, value) in &facts {
                 widgets::text(r, card.x + 28., ry, label, SMALL, Weight::Semibold, TEXT);
                 let vw = (card.w - 56.) * 0.55;
-                let shown = widgets::wrap(r, value, SMALL, Weight::Regular, vw, 1);
-                if let Some(line) = shown.first() {
-                    let lw = r.measure(line, SMALL, Weight::Regular).min(vw);
-                    widgets::fitted(
-                        r,
-                        card.right() - 28. - lw,
-                        ry,
-                        line,
-                        SMALL,
-                        Weight::Regular,
-                        MUTED,
-                        vw,
-                    );
+                match value {
+                    Fact::Text(text) => {
+                        let lw = r.measure(text, SMALL, Weight::Regular).min(vw);
+                        widgets::fitted(
+                            r,
+                            card.right() - 28. - lw,
+                            ry,
+                            text,
+                            SMALL,
+                            Weight::Regular,
+                            MUTED,
+                            vw,
+                        );
+                        ry += 54.;
+                    }
+                    Fact::Countries(list) => {
+                        for (code, name) in list {
+                            let lw = r.measure(name, SMALL, Weight::Regular).min(vw - 50.);
+                            let nx = card.right() - 28. - lw;
+                            widgets::fitted(
+                                r,
+                                nx,
+                                ry,
+                                name,
+                                SMALL,
+                                Weight::Regular,
+                                MUTED,
+                                vw - 50.,
+                            );
+                            let flag = seerr::flag_url(code);
+                            if let Some(tex) = public_poster(ctx, flag.as_deref()) {
+                                let at = Rect::new(nx - 46., ry + 2., 36., 24.);
+                                r.image(tex, at, 4., Color::rgb(0xffffff));
+                                r.border(at, 4., 1., TEXT.alpha(0.25));
+                            }
+                            ry += 54.;
+                        }
+                    }
                 }
             }
         } else {

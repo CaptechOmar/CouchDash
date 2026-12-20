@@ -324,7 +324,13 @@ pub const NETWORKS: [(i64, &str); 10] = [
 
 /// Titles from any Seerr discover path (a genre, studio or network), first page.
 pub fn browse(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Vec<Media>> {
-    let json = get(t, c, &format!("{path}?page=1"))?;
+    // A collection is a single list that takes no page.
+    let query = if path.starts_with("/collection") {
+        ""
+    } else {
+        "?page=1"
+    };
+    let json = get(t, c, &format!("{path}{query}"))?;
     // A collection lists its films under `parts`.
     let json = match json.get("parts") {
         Some(parts) => json!({ "results": parts }),
@@ -375,6 +381,8 @@ pub struct Details {
     pub budget: i64,
     pub language: String,
     pub countries: Vec<String>,
+    /// ISO 3166-1 codes of the production countries, in the same order.
+    pub country_codes: Vec<String>,
     pub studios: Vec<String>,
     pub networks: Vec<String>,
     pub keywords: Vec<String>,
@@ -529,6 +537,7 @@ pub fn details(
                 .unwrap_or(code)
         },
         countries: names(&json, "productionCountries", "name"),
+        country_codes: names(&json, "productionCountries", "iso_3166_1"),
         studios: names(&json, "productionCompanies", "name"),
         networks: names(&json, "networks", "name"),
         keywords: list(json.pointer("/keywords").unwrap_or(&Value::Null))
@@ -709,6 +718,41 @@ pub fn hero_info(
                 (i(r, "status"), who)
             })
             .collect(),
+    })
+}
+
+/// A flag picture for an ISO 3166-1 code (from flagcdn.com), when the code looks right.
+pub fn flag_url(code: &str) -> Option<String> {
+    (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()))
+        .then(|| format!("https://flagcdn.com/w80/{}.png", code.to_ascii_lowercase()))
+}
+
+/// Critics' and audience scores from Rotten Tomatoes, as far as Seerr could get them.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Ratings {
+    pub critics: Option<i64>,
+    pub audience: Option<i64>,
+}
+
+pub fn ratings(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb: i64,
+) -> ApiResult<Ratings> {
+    let path = match kind {
+        MediaType::Movie => format!("/movie/{tmdb}/ratingscombined"),
+        MediaType::Tv => format!("/tv/{tmdb}/ratings"),
+    };
+    let json = get(t, c, &path)?;
+    let score = |key: &str| {
+        json.pointer(&format!("/rt/{key}"))
+            .or_else(|| json.get(key))
+            .and_then(Value::as_i64)
+    };
+    Ok(Ratings {
+        critics: score("criticsScore"),
+        audience: score("audienceScore"),
     })
 }
 
@@ -1171,6 +1215,11 @@ mod tests {
                 200,
                 r#"{"parts":[{"id":1,"title":"Part one","releaseDate":"2021-01-01"}]}"#,
             );
+        assert_eq!(
+            flag_url("US").as_deref(),
+            Some("https://flagcdn.com/w80/us.png")
+        );
+        assert_eq!(flag_url("../x"), None);
         let o = request_options(&fake, &config(), MediaType::Movie).unwrap();
         assert_eq!((o.server_id, o.default_profile), (1, 4));
         assert_eq!(o.profiles[1], (6, "Any".to_owned()));

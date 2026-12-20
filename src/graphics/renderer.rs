@@ -542,6 +542,14 @@ impl Renderer {
         self.quad(texture.id, p, uv, tint, tint, radius * self.scale, 0.);
     }
 
+    /// Like [`Renderer::image`], but the tint runs from `top` to `bottom`, so a picture can fade
+    /// into the page without drawing it in strips.
+    pub fn image_fade(&mut self, texture: Texture, r: Rect, top: Color, bottom: Color) {
+        let uv = Self::cover(texture, r);
+        let p = self.phys(r);
+        self.quad(texture.id, p, uv, top, bottom, 0., 0.);
+    }
+
     /// Draws only `part` of what [`Renderer::image`] would draw into `frame`: a window onto the
     /// picture, for frosted glass over it (use a blurred copy of the picture).
     pub fn image_part(
