@@ -270,7 +270,7 @@ impl Services {
                 self.adguard.data.is_some(),
             ),
             ServiceKind::Myspeed => (
-                "speedometer-outline",
+                "myspeed",
                 "From MySpeed",
                 self.myspeed.loading(),
                 self.myspeed.error.as_deref(),
@@ -973,7 +973,7 @@ fn myspeed_card(r: &mut Renderer, ctx: &Ctx, rect: Rect, o: &myspeed::Overview) 
     frost(r, rect);
     ctx.icons.draw(
         r,
-        "speedometer-outline",
+        "myspeed",
         Rect::new(rect.x + 30., rect.y + 24., 40., 40.),
         TEXT,
     );

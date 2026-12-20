@@ -248,10 +248,10 @@ fn kind_icon(kind: ServiceKind) -> &'static str {
         ServiceKind::Sabnzbd => "cloud-download-outline",
         ServiceKind::Radarr => "film-outline",
         ServiceKind::Sonarr => "tv-outline",
-        ServiceKind::Seerr => "sparkles-outline",
+        ServiceKind::Seerr => "seerr",
         ServiceKind::Pihole => "shield-checkmark-outline",
         ServiceKind::Adguard => "shield-outline",
-        ServiceKind::Myspeed => "speedometer-outline",
+        ServiceKind::Myspeed => "myspeed",
         ServiceKind::Dashdot => "server-outline",
         ServiceKind::Qbittorrent => "download-outline",
     }

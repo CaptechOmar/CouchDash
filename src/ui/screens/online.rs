@@ -339,8 +339,23 @@ impl Online {
     }
 }
 
-/// OK on an online title: add it with Radarr/Sonarr, or request it through Seerr.
+/// OK on an online title: open it in Seerr, or add it with Radarr/Sonarr.
 pub fn open_title(ctx: &Ctx, t: &Title) -> Action {
+    // With Seerr set up its own page comes first (requests and the watchlist live there).
+    if ctx.configured(ServiceKind::Seerr) && t.tmdb > 0 {
+        return Action::Push(Box::new(MediaDetail::new(Media {
+            tmdb_id: t.tmdb,
+            kind: t.kind,
+            title: t.title.clone(),
+            year: t.year.clone(),
+            overview: t.overview.clone(),
+            poster: t.poster.clone(),
+            status: t.status,
+            rating: t.rating,
+            certification: t.certification.clone(),
+            backdrop: t.backdrop.clone(),
+        })));
+    }
     match t.kind {
         MediaType::Movie if ctx.configured(ServiceKind::Radarr) => {
             let term = if t.tmdb > 0 {
@@ -359,20 +374,6 @@ pub fn open_title(ctx: &Ctx, t: &Title) -> Action {
                 t.title.clone()
             };
             Action::Push(Box::new(AddSeries::new(term)))
-        }
-        _ if ctx.configured(ServiceKind::Seerr) && t.tmdb > 0 => {
-            Action::Push(Box::new(MediaDetail::new(Media {
-                tmdb_id: t.tmdb,
-                kind: t.kind,
-                title: t.title.clone(),
-                year: t.year.clone(),
-                overview: t.overview.clone(),
-                poster: t.poster.clone(),
-                status: t.status,
-                rating: t.rating,
-                certification: t.certification.clone(),
-                backdrop: t.backdrop.clone(),
-            })))
         }
         _ => Action::Toast("Set up Radarr, Sonarr or Seerr to add this".into()),
     }

@@ -984,14 +984,10 @@ impl Screen for Dashboard {
                         None => Action::None,
                     },
                     Card::Popular => match self.popular().get(index).map(|(t, _)| (*t).clone()) {
-                        Some(t) => {
-                            let pressed = if index == 0 {
-                                self.pop.press(ctx, &t)
-                            } else {
-                                None
-                            };
-                            pressed.unwrap_or_else(|| open_title(ctx, &t))
-                        }
+                        Some(t) => self
+                            .pop
+                            .press(ctx, &t)
+                            .unwrap_or_else(|| open_title(ctx, &t)),
                         None => Action::None,
                     },
                     Card::Service(kind) => Action::Go(match kind {

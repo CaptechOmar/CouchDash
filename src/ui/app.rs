@@ -99,18 +99,18 @@ impl Section {
 
     pub fn icon(self) -> &'static str {
         match self {
-            Self::Dashboard => "home-outline",
+            Self::Dashboard => "home",
             Self::Calendar => "calendar-outline",
-            Self::Pihole => "shield-checkmark-outline",
-            Self::Adguard => "shield-outline",
-            Self::Myspeed => "speedometer-outline",
+            Self::Pihole => "shield-outline",
+            Self::Adguard => "shield-checkmark-outline",
+            Self::Myspeed => "myspeed",
             Self::Dashdot => "server-outline",
             Self::Qbittorrent => "download-outline",
             Self::Sites => "globe-outline",
             Self::Sabnzbd => "cloud-download-outline",
             Self::Radarr => "film-outline",
             Self::Sonarr => "tv-outline",
-            Self::Seerr => "sparkles-outline",
+            Self::Seerr => "seerr",
             Self::Settings => "settings-outline",
         }
     }
