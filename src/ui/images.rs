@@ -186,7 +186,8 @@ impl Images {
     /// Collects finished downloads and uploads a few textures (uploads are not free on a TV).
     pub fn frame(&mut self, jobs: &mut Jobs, renderer: &mut Renderer) {
         self.frame += 1;
-        let mut uploads = 0;
+        // Uploads stall a frame on a TV, so a frame takes a few bytes' worth, not a fixed count.
+        let mut budget: usize = 1_500_000;
         for (slot, _) in self.slots.values_mut() {
             if let Slot::Loading(ticket) = slot
                 && let Some(result) = jobs.take(ticket)
@@ -196,13 +197,13 @@ impl Images {
                     Err(_) => Slot::Failed,
                 };
             }
-            if uploads < 4
+            if budget > 0
                 && let Slot::Decoded(d) = slot
             {
+                budget = budget.saturating_sub(d.rgba.len());
                 let mut texture = renderer.upload(d.width, d.height, &d.rgba);
                 texture.edge = d.edge;
                 *slot = Slot::Ready(texture);
-                uploads += 1;
             }
         }
         if self.slots.len() > LIMIT {

@@ -258,8 +258,8 @@ pub fn draw(
     let now = std::time::Instant::now();
     let dt = state
         .last_frame
-        .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32())
-        .clamp(0., 0.1);
+        .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32());
+    let dt = crate::ui::step_dt(dt);
     state.last_frame = Some(now);
     let k = 1. - (-dt * 11.).exp();
     state.opens.resize(items.len(), 0.);
@@ -268,6 +268,8 @@ pub fn draw(
         *open += (goal - *open) * k;
         if (goal - *open).abs() < 0.002 {
             *open = goal;
+        } else {
+            crate::ui::busy();
         }
     }
     let wide = open_width(row.w);

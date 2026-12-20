@@ -274,7 +274,9 @@ fn run() -> Result<(), String> {
     let mut ok_down: Option<(Instant, bool)> = None;
     while !app.quit {
         // Draw at full rate while someone is using the remote, then idle gently.
-        let idle = last_input.elapsed() > Duration::from_secs(10) && ok_down.is_none();
+        let animating = brewdash::ui::take_busy();
+        let idle =
+            last_input.elapsed() > Duration::from_secs(10) && ok_down.is_none() && !animating;
         let mut next = if idle {
             sdl_events::wait(100, webos)
         } else {

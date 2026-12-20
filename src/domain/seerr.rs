@@ -386,9 +386,36 @@ pub struct Request {
     /// Filled from the details endpoint (the request list has no titles).
     pub title: String,
     pub poster: Option<String>,
+    /// Release year, wide art and the requester's picture (a TMDB/Gravatar URL, or a path on
+    /// Seerr itself such as `/avatarproxy/...`), for the dashboard's recent requests.
+    pub year: String,
+    pub backdrop: Option<String>,
+    pub avatar: Option<String>,
+}
+
+/// How a request reads on the dashboard: a short label and a tone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Available,
+    Processing,
+    Pending,
+    Declined,
 }
 
 impl Request {
+    /// The request's state in one word: finished, still being fetched, waiting for approval, or
+    /// refused.
+    pub fn outcome(&self) -> (Outcome, &'static str) {
+        match (self.status, self.media_status) {
+            (3, _) => (Outcome::Declined, "Declined"),
+            (4, _) => (Outcome::Declined, "Failed"),
+            (_, 5) | (5, _) => (Outcome::Available, "Available"),
+            (_, 4) => (Outcome::Available, "Partly available"),
+            (1, _) => (Outcome::Pending, "Pending"),
+            _ => (Outcome::Processing, "Processing"),
+        }
+    }
+
     pub fn status_label(&self) -> &'static str {
         match self.status {
             1 => "Pending approval",
@@ -403,6 +430,24 @@ impl Request {
 
 /// Requests, newest first, with titles and posters filled in.
 pub fn requests(t: &dyn Transport, c: &ServiceConfig, filter: Filter) -> ApiResult<Vec<Request>> {
+    requests_taking(t, c, filter, 40)
+}
+
+/// The newest `take` requests of any state, for the dashboard.
+pub fn recent_requests(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    take: usize,
+) -> ApiResult<Vec<Request>> {
+    requests_taking(t, c, Filter::All, take)
+}
+
+fn requests_taking(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    filter: Filter,
+    take: usize,
+) -> ApiResult<Vec<Request>> {
     let filter = match filter {
         Filter::Pending => "pending",
         Filter::All => "all",
@@ -410,7 +455,7 @@ pub fn requests(t: &dyn Transport, c: &ServiceConfig, filter: Filter) -> ApiResu
     let json = get(
         t,
         c,
-        &format!("/request?take=40&skip=0&filter={filter}&sort=added"),
+        &format!("/request?take={take}&skip=0&filter={filter}&sort=added"),
     )?;
     let mut out: Vec<Request> = list(json.get("results").unwrap_or(&Value::Null))
         .iter()
@@ -435,6 +480,13 @@ pub fn requests(t: &dyn Transport, c: &ServiceConfig, filter: Filter) -> ApiResu
                     .collect(),
                 title: String::new(),
                 poster: None,
+                year: String::new(),
+                backdrop: None,
+                avatar: r
+                    .pointer("/requestedBy/avatar")
+                    .and_then(Value::as_str)
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_owned),
             })
         })
         .collect();
@@ -442,6 +494,8 @@ pub fn requests(t: &dyn Transport, c: &ServiceConfig, filter: Filter) -> ApiResu
         if let Ok(d) = details(t, c, request.kind, request.tmdb_id) {
             request.title = d.media.title;
             request.poster = d.media.poster;
+            request.year = d.media.year;
+            request.backdrop = d.media.backdrop;
         } else {
             request.title = format!("TMDB {}", request.tmdb_id);
         }
@@ -585,6 +639,61 @@ mod tests {
         assert_eq!(list[0].status_label(), "Pending approval");
         let d = details(&fake, &config(), MediaType::Tv, 77).unwrap();
         assert_eq!(d.seasons.len(), 1, "specials are not requestable");
+    }
+
+    #[test]
+    fn recent_requests_carry_year_art_and_requester() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v1/request?take=12&skip=0&filter=all",
+                200,
+                r#"{"results":[{"id":9,"status":2,"type":"movie","createdAt":"2026-11-01T00:00:00Z",
+                "requestedBy":{"displayName":"Sam","avatar":"/avatarproxy/abc"},
+                "media":{"tmdbId":5,"mediaType":"movie","status":5}}]}"#,
+            )
+            .on(
+                Method::Get,
+                "/api/v1/movie/5",
+                200,
+                r#"{"id":5,"title":"A Film","releaseDate":"2003-05-01","posterPath":"/p.jpg",
+                "backdropPath":"/b.jpg"}"#,
+            );
+        let list = recent_requests(&fake, &config(), 12).unwrap();
+        assert_eq!(list[0].year, "2003");
+        assert_eq!(
+            list[0].backdrop.as_deref(),
+            Some("https://image.tmdb.org/t/p/w780/b.jpg")
+        );
+        assert_eq!(list[0].avatar.as_deref(), Some("/avatarproxy/abc"));
+        assert_eq!(list[0].outcome(), (Outcome::Available, "Available"));
+    }
+
+    #[test]
+    fn outcomes_read_in_plain_words() {
+        let mut r = Request {
+            id: 1,
+            status: 1,
+            kind: MediaType::Movie,
+            tmdb_id: 1,
+            media_status: 0,
+            requested_by: String::new(),
+            created: String::new(),
+            seasons: vec![],
+            title: String::new(),
+            poster: None,
+            year: String::new(),
+            backdrop: None,
+            avatar: None,
+        };
+        assert_eq!(r.outcome().1, "Pending");
+        r.status = 2;
+        r.media_status = 3;
+        assert_eq!(r.outcome().1, "Processing");
+        r.media_status = 4;
+        assert_eq!(r.outcome().1, "Partly available");
+        r.status = 3;
+        assert_eq!(r.outcome(), (Outcome::Declined, "Declined"));
     }
 
     #[test]

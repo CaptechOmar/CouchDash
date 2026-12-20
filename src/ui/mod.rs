@@ -112,6 +112,25 @@ pub struct Hit {
     pub index: usize,
 }
 
+/// Set by anything still animating, so the main loop keeps drawing at full rate instead of
+/// idling at a few frames a second (which made automatic scrolling choppy).
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn busy() {
+    BUSY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether something animated since the last call.
+pub fn take_busy() -> bool {
+    BUSY.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The time step for an animation. After the idle wait a frame can be 100 ms late; treating
+/// that as one normal frame stops the first step of a new animation from jumping.
+pub fn step_dt(dt: f32) -> f32 {
+    if dt >= 0.09 { 1. / 60. } else { dt.max(0.) }
+}
+
 pub mod zone {
     pub const RAIL: u16 = 1;
     pub const TABS: u16 = 2;

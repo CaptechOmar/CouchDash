@@ -4,6 +4,7 @@ use super::dash_cards::Services;
 use super::online::{Online, Row, open_title};
 use super::popular;
 use super::radarr::MovieDetail;
+use super::recent;
 use super::sabnzbd::{chart, options_menu};
 use super::seerr::request_menu;
 use super::sonarr::SeriesDetail;
@@ -13,7 +14,7 @@ use crate::domain::discover::{AniList, Title, TmdbList};
 use crate::domain::radarr;
 use crate::domain::sabnzbd::{self, Queue, ServerStats};
 use crate::domain::seerr::MediaType;
-use crate::domain::seerr::{self, Filter, Request};
+use crate::domain::seerr::{self, Request};
 use crate::domain::sonarr::{self, Episode};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{
@@ -100,7 +101,7 @@ impl Card {
             Card::Recent => "Recently downloaded",
             Card::Coming => "Coming soon",
             Card::Missing => "Missing movies",
-            Card::Requests => "Pending requests",
+            Card::Requests => "Recent requests",
             Card::Online(row) => row.title(),
             Card::Service(kind) => match kind {
                 ServiceKind::Sabnzbd => "SABnzbd",
@@ -166,6 +167,8 @@ pub struct Dashboard {
     recent_movies: Loader<Vec<Recent>>,
     recent_episodes: Loader<Vec<Recent>>,
     requests: Loader<Vec<Request>>,
+    /// The Recent requests strip's card growth.
+    recent: recent::State,
     pihole: Loader<(
         crate::domain::pihole::Version,
         crate::domain::pihole::Overview,
@@ -489,12 +492,8 @@ fn card_height(card: Card) -> f32 {
         Card::Service(_) => 330.,
         Card::Quick => 236.,
         Card::Popular => 534.,
-        Card::Airing
-        | Card::Recent
-        | Card::Requests
-        | Card::Coming
-        | Card::Missing
-        | Card::Online(_) => 448.,
+        Card::Requests => recent::HEIGHT,
+        Card::Airing | Card::Recent | Card::Coming | Card::Missing | Card::Online(_) => 448.,
         Card::Setup(_) => 150.,
     }
 }
@@ -857,8 +856,9 @@ impl Screen for Dashboard {
         }
         if seerr_c.configured() && self.requests.due(jobs, t, 120.) {
             let c = seerr_c.clone();
-            self.requests
-                .request(jobs, t, move |tr| seerr::requests(tr, &c, Filter::Pending));
+            self.requests.request(jobs, t, move |tr| {
+                seerr::recent_requests(tr, &c, recent::TAKE)
+            });
         }
     }
 
@@ -1040,16 +1040,28 @@ impl Screen for Dashboard {
         }
         self.scroll.step();
         let mut ring_target: Option<(Rect, f32)> = None;
-        let dt = (ctx.time - self.grow_time).clamp(0., 0.1);
+        let dt = crate::ui::step_dt((ctx.time - self.grow_time) as f32) as f64;
         self.grow_time = ctx.time;
         let k = 1. - (-dt * 14.).exp() as f32;
         let on_dashdot = cards.get(self.focus) == Some(&Card::Service(ServiceKind::Dashdot));
         let at = self.columns[self.focus.min(SLOTS - 1)];
         for (n, g) in self.dd_grows.iter_mut().enumerate() {
-            *g += (if on_dashdot && n == at { 1. } else { 0. } - *g) * k;
+            let goal = if on_dashdot && n == at { 1. } else { 0. };
+            *g += (goal - *g) * k;
+            if (goal - *g).abs() < 0.003 {
+                *g = goal;
+            } else {
+                crate::ui::busy();
+            }
         }
         for (n, g) in self.grows.iter_mut().enumerate() {
-            *g += (if n == self.focus { 1. } else { 0. } - *g) * k;
+            let goal = if n == self.focus { 1. } else { 0. };
+            *g += (goal - *g) * k;
+            if (goal - *g).abs() < 0.003 {
+                *g = goal;
+            } else {
+                crate::ui::busy();
+            }
         }
 
         // The page takes the blurred art of the title the Popular strip is on.
@@ -1246,12 +1258,60 @@ impl Screen for Dashboard {
                     }
                     continue;
                 }
-                Card::Airing
-                | Card::Recent
-                | Card::Requests
-                | Card::Coming
-                | Card::Missing
-                | Card::Online(_) => {
+                Card::Requests => {
+                    let slot = i.min(SLOTS - 1);
+                    let mut scroll = std::mem::take(&mut self.row_scroll[slot]);
+                    let mut state = std::mem::take(&mut self.recent);
+                    match self.requests.data.as_deref() {
+                        Some(items) if !items.is_empty() => recent::draw(
+                            r,
+                            ctx,
+                            rect,
+                            items,
+                            column,
+                            focused,
+                            &mut scroll,
+                            &mut state,
+                            crate::ui::zone::ROWS + i as u16,
+                        ),
+                        _ => {
+                            ctx.icons
+                                .draw(r, "seerr", Rect::new(rect.x, rect.y, 40., 40.), TEXT);
+                            widgets::text(
+                                r,
+                                rect.x + 54.,
+                                rect.y,
+                                "Recent requests",
+                                H2,
+                                Weight::Semibold,
+                                TEXT,
+                            );
+                            let at = Rect::new(rect.x, rect.y + 70., rect.w, 200.);
+                            if !widgets::status(
+                                r,
+                                ctx.icons,
+                                at.x,
+                                at.y,
+                                self.requests.loading(),
+                                self.requests.error.as_deref(),
+                                false,
+                            ) {
+                                widgets::empty(
+                                    r,
+                                    ctx.icons,
+                                    at.x,
+                                    at.y,
+                                    "checkmark-circle-outline",
+                                    "No requests yet",
+                                );
+                            }
+                        }
+                    }
+                    self.row_scroll[slot] = scroll;
+                    self.recent = state;
+                    continue;
+                }
+                Card::Airing | Card::Recent | Card::Coming | Card::Missing | Card::Online(_) => {
                     let (icon, from, title) = match card {
                         Card::Online(row) => (row.icon(), row.source(ctx), row.title()),
                         Card::Airing => ("calendar-outline", "From Sonarr", "Airing next"),
@@ -1262,7 +1322,7 @@ impl Screen for Dashboard {
                         ),
                         Card::Coming => ("calendar-outline", "From Radarr", "Coming soon"),
                         Card::Missing => ("alert-circle-outline", "From Radarr", "Missing movies"),
-                        _ => ("sparkles-outline", "From Seerr", "Pending requests"),
+                        _ => ("seerr", "From Seerr", "Recent requests"),
                     };
                     let body = widgets::card(r, ctx.icons, rect, icon, from, title);
                     let row =
@@ -1448,7 +1508,7 @@ impl Screen for Dashboard {
         }
         // The focus border glides from one element to the next. It is tracked relative to the
         // scrolled content, so it does not lag behind while the page scrolls.
-        let dt = (ctx.time - self.ring_time).clamp(0., 0.1);
+        let dt = crate::ui::step_dt((ctx.time - self.ring_time) as f32) as f64;
         self.ring_time = ctx.time;
         self.ring = ring_target.map(|(t, radius)| {
             let goal = Rect::new(t.x, t.y + self.scroll.offset, t.w, t.h);

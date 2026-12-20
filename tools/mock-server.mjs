@@ -403,8 +403,8 @@ function seerr(url) {
   if (p === '/request') {
     return {
       results: Array.from({ length: 5 }, (_, i) => ({
-        id: 40 + i, status: i < 3 ? 1 : 2, type: i % 2 ? 'tv' : 'movie', createdAt: iso(-i), requestedBy: { displayName: ['Sam', 'Alex', 'Robin'][i % 3] },
-        seasons: i % 2 ? [{ seasonNumber: 1 }] : [], media: { tmdbId: 9000 + i, mediaType: i % 2 ? 'tv' : 'movie', status: 2 },
+        id: 40 + i, status: [2, 2, 1, 3, 2][i], type: i % 2 ? 'tv' : 'movie', createdAt: iso(-i), requestedBy: { displayName: ['Sam', 'Alex', 'Robin'][i % 3] },
+        seasons: i % 2 ? [{ seasonNumber: 1 }] : [], media: { tmdbId: 9000 + i, mediaType: i % 2 ? 'tv' : 'movie', status: [5, 3, 2, 2, 4][i] },
       })),
     };
   }

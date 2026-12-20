@@ -431,10 +431,12 @@ impl Scroll {
             .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32());
         self.last = Some(now);
         // 0.3 per frame at 60 fps, expressed as a rate so slow frames catch up.
-        let k = 1. - (-dt.clamp(0., 0.1) * 21.4).exp();
+        let k = 1. - (-super::step_dt(dt) * 21.4).exp();
         self.offset += (self.target - self.offset) * k;
         if (self.target - self.offset).abs() < 0.5 {
             self.offset = self.target;
+        } else {
+            super::busy();
         }
     }
 }

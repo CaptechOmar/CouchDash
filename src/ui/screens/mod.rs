@@ -13,6 +13,7 @@ pub mod pihole;
 pub mod popular;
 pub mod qbittorrent;
 pub mod radarr;
+pub mod recent;
 pub mod sabnzbd;
 pub mod search;
 pub mod seerr;
