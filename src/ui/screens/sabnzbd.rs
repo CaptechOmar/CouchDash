@@ -270,7 +270,7 @@ fn summary(r: &mut Renderer, ctx: &Ctx, q: &Queue, y: f32) {
     let w = (content().w - 3. * 24.) / 4.;
     for (i, (icon, value, label)) in tiles.iter().enumerate() {
         let rect = Rect::new(content().x + i as f32 * (w + 24.), y, w, 110.);
-        r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+        crate::ui::widgets::frost(r, rect);
         let color = if i == 0 && q.paused { ORANGE } else { TEXT };
         ctx.icons.draw(
             r,
@@ -672,7 +672,7 @@ impl Screen for Sabnzbd {
                 let w = (content().w - 3. * 24.) / 4.;
                 for (i, (label, value)) in tiles.iter().enumerate() {
                     let rect = Rect::new(content().x + i as f32 * (w + 24.), top, w, 110.);
-                    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+                    crate::ui::widgets::frost(r, rect);
                     widgets::text(
                         r,
                         rect.x + 30.,

@@ -627,7 +627,7 @@ impl Screen for SettingsScreen {
         match ctx.phone {
             Some(url) => {
                 let panel = Rect::new(panel_x, ROWS_TOP, panel_w, 680.);
-                r.gradient(panel, RADIUS, CARD_TOP, CARD_BOTTOM);
+                crate::ui::widgets::frost(r, panel);
                 widgets::text(
                     r,
                     panel.x + 40.,
@@ -984,7 +984,7 @@ impl Screen for ServiceEdit {
         }
         r.pop_clip();
         let side = Rect::new(x + 1240., top, content().right() - x - 1240., 300.);
-        r.gradient(side, RADIUS, CARD_TOP, CARD_BOTTOM);
+        crate::ui::widgets::frost(r, side);
         widgets::paragraph(
             r,
             side.x + 30.,

@@ -1,21 +1,15 @@
 //! AdGuard Home: today's numbers, the query history, top lists and pausing protection.
+use super::common::{ambient, soft_art};
 use super::common::{not_set_up, not_set_up_key};
-use super::radarr::action_row;
+use super::popular::glass_button;
 use super::stats;
 use crate::core::config::ServiceKind;
 use crate::domain::adguard::{self, Overview};
-use crate::graphics::renderer::{Color, Rect, Renderer};
+use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
+use crate::ui::menu::{Item, Menu};
 use crate::ui::{Action, Ctx, Hit, Key, Screen, format, jobs::Loader, theme::*, widgets, zone};
 
 const KIND: ServiceKind = ServiceKind::Adguard;
-
-/// Protection choices: (label, seconds off). `None` turns it off until switched back on.
-const CHOICES: [(&str, Option<u32>); 4] = [
-    ("Pause 5 minutes", Some(300)),
-    ("Pause 30 minutes", Some(1800)),
-    ("Pause 1 hour", Some(3600)),
-    ("Turn off", None),
-];
 
 pub fn set_protection(ctx: &mut Ctx, enable: bool, seconds: Option<u32>) {
     let c = ctx.config(KIND).clone();
@@ -41,31 +35,80 @@ pub fn status_label(o: &Overview) -> (String, Color) {
     }
 }
 
+/// How long each pause choice lasts, and its label.
+const PAUSES: [(&str, u32); 4] = [
+    ("Pause for 30 seconds", 30),
+    ("Pause for 1 minute", 60),
+    ("Pause for 10 minutes", 600),
+    ("Pause for 1 hour", 3600),
+];
+
+/// A header tile: value, share, caption, colour and history.
+type Tile<'a> = (String, Option<String>, &'a str, Color, &'a Vec<i64>);
+
+const PURPLE: Color = Color::rgb(0xb07cf0);
+
 #[derive(Default)]
 pub struct Adguard {
     data: Loader<Overview>,
+    /// 0 the protection switch, 1 refresh.
     button: usize,
     shown_at: Option<f64>,
+    scroll: widgets::Scroll,
+    /// Where the page is scrolled to, and the most it can be.
+    view: f32,
+    max_view: f32,
 }
 
 impl Adguard {
-    fn buttons(&self) -> Vec<(&'static str, String)> {
+    /// The pop-up the protection switch opens.
+    fn pause_menu(&self) -> Menu {
         let enabled = self.data.data.as_ref().is_none_or(|o| o.summary.enabled);
-        let mut out: Vec<(&'static str, String)> = Vec::new();
+        let mut items = Vec::new();
         if !enabled {
-            out.push(("play", "Turn protection on".into()));
+            items.push(Item::new("Turn protection on", "play", |ctx| {
+                set_protection(ctx, true, None);
+                Action::None
+            }));
         }
-        for (label, seconds) in CHOICES {
-            out.push((
-                if seconds.is_none() {
-                    "close-circle-outline"
-                } else {
-                    "pause"
+        for (label, seconds) in PAUSES {
+            items.push(Item::new(label, "pause", move |ctx| {
+                set_protection(ctx, false, Some(seconds));
+                Action::None
+            }));
+        }
+        let now = format::now();
+        items.push(Item::new(
+            format!(
+                "Pause until tomorrow, {:02}:{:02}",
+                now.hour(),
+                now.minute()
+            ),
+            "time-outline",
+            |ctx| {
+                set_protection(ctx, false, Some(86_400));
+                Action::None
+            },
+        ));
+        if enabled {
+            items.push(Item::new(
+                "Turn off until I turn it on",
+                "close-circle-outline",
+                |ctx| {
+                    set_protection(ctx, false, None);
+                    Action::None
                 },
-                label.into(),
             ));
         }
-        out
+        Menu::new("Protection", items)
+    }
+
+    fn refresh(&mut self, ctx: &mut Ctx) {
+        if ctx.configured(KIND) && !self.data.loading() {
+            let c = ctx.config(KIND).clone();
+            self.data
+                .request(ctx.jobs, ctx.time, move |t| adguard::overview(t, &c));
+        }
     }
 }
 
@@ -96,32 +139,28 @@ impl Screen for Adguard {
         if !ctx.configured(KIND) {
             return not_set_up_key(key);
         }
-        let buttons = self.buttons();
         match key {
             Key::Left if self.button == 0 => return Action::FocusRail,
             Key::Left => self.button -= 1,
-            Key::Right => self.button = (self.button + 1).min(buttons.len() - 1),
+            Key::Right => self.button = (self.button + 1).min(1),
+            Key::Down => self.view = (self.view + 260.).min(self.max_view),
+            Key::Up => self.view = (self.view - 260.).max(0.),
             Key::Back => return Action::FocusRail,
-            Key::Ok => {
-                let paused = buttons.len() > CHOICES.len();
-                if paused && self.button == 0 {
-                    set_protection(ctx, true, None);
-                } else if let Some((_, seconds)) = CHOICES.get(self.button - usize::from(paused)) {
-                    set_protection(ctx, false, *seconds);
-                }
-            }
+            Key::Ok if self.button == 0 => return Action::Push(Box::new(self.pause_menu())),
+            Key::Ok => self.refresh(ctx),
             _ => {}
         }
         Action::None
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, content().x, TOP, "AdGuard Home");
         if !ctx.configured(KIND) {
+            widgets::heading(r, content().x, TOP, "AdGuard Home");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
         let Some(o) = self.data.data.clone() else {
+            widgets::heading(r, content().x, TOP, "AdGuard Home");
             widgets::status(
                 r,
                 ctx.icons,
@@ -133,111 +172,496 @@ impl Screen for Adguard {
             );
             return;
         };
-        let (label, color) = status_label(&o);
-        let left = stats::pill(r, &label, color);
-        if !o.summary.version.is_empty() {
-            stats::caption(r, left, &format!("v{}", o.summary.version));
-        }
-        if let Some(error) = &self.data.error {
-            widgets::fitted(
-                r,
-                content().x + 340.,
-                TOP + 33.,
-                error,
-                SMALL,
-                crate::graphics::renderer::Weight::Regular,
-                RED,
-                800.,
+        self.scroll.to(self.view);
+        self.scroll.step();
+        let off = self.scroll.offset;
+        let (x, w) = (content().x, content().w);
+        r.push_clip(Rect::new(x - 20., 0., w + 40., 1080.));
+
+        // Header: the title with the protection switch, then refresh and the period.
+        widgets::heading(r, x, TOP - off, "Protection");
+        let enabled = o.summary.enabled;
+        let tw = r.measure("Protection", TITLE, Weight::Semibold);
+        let switch = Rect::new(x + tw + 36., TOP + 14. - off, 104., 56.);
+        crate::ui::hit(switch, zone::BUTTONS, 0);
+        let focus = self.button == 0;
+        r.rounded(
+            switch,
+            28.,
+            if enabled {
+                DASH_GREEN.alpha(0.85)
+            } else {
+                TEXT.alpha(0.22)
+            },
+        );
+        let knob = if enabled {
+            switch.right() - 52.
+        } else {
+            switch.x + 4.
+        };
+        r.rounded(Rect::new(knob, switch.y + 4., 48., 48.), 24., TEXT);
+        if focus {
+            r.border(
+                Rect::new(switch.x - 5., switch.y - 5., switch.w + 10., switch.h + 10.),
+                33.,
+                3.,
+                TEXT.alpha(0.9),
             );
+        }
+        if !enabled {
+            let (label, color) = status_label(&o);
+            widgets::text(
+                r,
+                switch.right() + 24.,
+                switch.y + 10.,
+                &label,
+                BODY,
+                Weight::Semibold,
+                color,
+            );
+        }
+        let period = if o.hourly {
+            "Last 24 hours".to_owned()
+        } else {
+            format!("Last {} days", o.history.len())
+        };
+        widgets::text_right(
+            r,
+            content().right(),
+            TOP + 24. - off,
+            &period,
+            BODY,
+            Weight::Semibold,
+            TEXT,
+        );
+        let screen = Rect::new(0., 0., 1920., 1080.);
+        let art = soft_art(ctx, ambient().as_deref()).map(|t| (t, screen));
+        let label = "Refresh statistics";
+        let bw = r.measure(label, BODY, Weight::Semibold) + 120.;
+        let button = Rect::new(content().right() - 240. - bw, TOP + 8. - off, bw, 64.);
+        glass_button(
+            r,
+            ctx,
+            button,
+            "refresh-outline",
+            label,
+            self.button == 1,
+            1.,
+            art,
+        );
+        crate::ui::hit(button, zone::BUTTONS, 1);
+        if let Some(error) = &self.data.error {
+            widgets::fitted(r, x, TOP + 92. - off, error, SMALL, Weight::Regular, RED, w);
         }
 
         let s = &o.summary;
-        stats::tiles(
-            r,
-            160.,
-            &[
-                (s.queries.to_string(), "DNS queries", TEXT),
-                (s.blocked.to_string(), "Blocked by filters", RED),
-                (format!("{:.1}%", s.percent), "Blocked share", ORANGE),
-                (format!("{:.0} ms", s.avg_ms), "Average response time", TEXT),
-            ],
-        );
-        let buttons = self.buttons();
-        self.button = self.button.min(buttons.len() - 1);
-        action_row(r, ctx, 300., &buttons, self.button);
-
-        let card = Rect::new(content().x, 410., content().w * 0.58, 630.);
-        let body = widgets::card(
-            r,
-            ctx.icons,
-            card,
-            "pulse-outline",
-            "From AdGuard Home",
-            if o.hourly {
-                "Last 24 hours"
-            } else {
-                "Recent days"
-            },
-        );
-        let weight = crate::graphics::renderer::Weight::Regular;
-        widgets::text_right(
-            r,
-            card.right() - 30.,
-            card.y + 40.,
-            "all queries",
-            SMALL,
-            weight,
-            BLUE,
-        );
-        widgets::text_right(
-            r,
-            card.right() - 180.,
-            card.y + 40.,
-            "blocked",
-            SMALL,
-            weight,
-            RED,
-        );
-        let n = o.history.len();
-        let hour_now = format::now().hour() as i64;
-        let data: Vec<(f64, f64)> = o.history.iter().map(|h| (h.0 as f64, h.1 as f64)).collect();
         let grow = stats::grow(self.shown_at.unwrap_or(ctx.time), ctx.time);
-        let hourly = o.hourly;
-        stats::overlay_bars(
-            r,
-            Rect::new(
-                card.x + 30.,
-                body + 10.,
-                card.w - 60.,
-                card.bottom() - body - 40.,
+        let total = s.queries.max(1) as f64;
+        let ads = (s.blocked - o.threats - o.adult).max(0);
+        let pct = |n: i64| format!("{:.1}%", n as f64 * 100. / total);
+
+        // The four tiles, each with a smooth history, and its caption beneath.
+        let gap = 24.;
+        let tile_w = (w - 3. * gap) / 4.;
+        let top = 150. - off;
+        let blocked_history: Vec<i64> = o.history.iter().map(|h| h.1).collect();
+        let query_history: Vec<i64> = o.history.iter().map(|h| h.0).collect();
+        let tiles: [Tile; 4] = [
+            (
+                short(s.queries),
+                None,
+                "DNS queries",
+                DASH_GREEN,
+                &query_history,
             ),
-            &data,
-            (BLUE.alpha(0.55), RED),
-            grow,
-            |i| {
-                if hourly && i % 4 == 0 {
-                    let back = (n - 1 - i) as i64;
-                    Some(format!("{:02}:00", (hour_now - back).rem_euclid(24)))
-                } else if !hourly && i % (n / 6).max(1) == 0 {
-                    Some(format!("-{}d", n - 1 - i))
-                } else {
-                    None
-                }
-            },
+            (
+                short(ads),
+                Some(pct(ads)),
+                "Blocked ads",
+                DASH_MEMORY,
+                &blocked_history,
+            ),
+            (
+                short(o.threats),
+                Some(pct(o.threats)),
+                "Blocked threats",
+                ORANGE,
+                &o.threat_history,
+            ),
+            (
+                short(o.adult),
+                Some(pct(o.adult)),
+                "Blocked adult websites",
+                PURPLE,
+                &o.adult_history,
+            ),
+        ];
+        for (n, (value, share, caption, color, history)) in tiles.iter().enumerate() {
+            let tile = Rect::new(x + n as f32 * (tile_w + gap), top, tile_w, 168.);
+            widgets::frost(r, tile);
+            widgets::text(
+                r,
+                tile.x + 26.,
+                tile.y + 18.,
+                value,
+                TITLE,
+                Weight::Semibold,
+                TEXT,
+            );
+            if let Some(share) = share {
+                widgets::text_right(
+                    r,
+                    tile.right() - 26.,
+                    tile.y + 24.,
+                    share,
+                    BODY,
+                    Weight::Regular,
+                    *color,
+                );
+            }
+            let peak = history.iter().copied().max().unwrap_or(1).max(1) as f64;
+            let line: Vec<f64> = history.iter().map(|v| *v as f64 / peak).collect();
+            stats::smooth_line(
+                r,
+                Rect::new(tile.x + 26., tile.y + 92., tile.w - 52., 56.),
+                &line,
+                0.,
+                *color,
+                grow,
+                false,
+                false,
+            );
+            widgets::text(
+                r,
+                tile.x + 4.,
+                tile.bottom() + 12.,
+                caption,
+                BODY,
+                Weight::Regular,
+                *color,
+            );
+        }
+
+        // General statistics and the top clients.
+        let half = (w - gap) / 2.;
+        let row = 5;
+        let card_h = 100. + row as f32 * 60. + 30.;
+        let y = top + 168. + 80.;
+        let general = Rect::new(x, y, half, card_h + 70.);
+        card_title(r, general, "General statistics", None);
+        let lines: [(&str, &str, String, i64, Color); 5] = [
+            (
+                "swap-vertical-outline",
+                "DNS queries",
+                format!("{} (Total)", short(s.queries)),
+                s.queries,
+                TEXT,
+            ),
+            (
+                "shield-outline",
+                "Blocked ads",
+                format!("{} ({})", short(ads), pct(ads)),
+                ads,
+                DASH_MEMORY,
+            ),
+            (
+                "warning-outline",
+                "Threats blocked",
+                short(o.threats),
+                o.threats,
+                ORANGE,
+            ),
+            (
+                "eye-off-outline",
+                "Adult websites blocked",
+                format!("{} ({})", short(o.adult), pct(o.adult)),
+                o.adult,
+                PURPLE,
+            ),
+            (
+                "search-outline",
+                "Safe search used",
+                short(o.safe_search),
+                o.safe_search,
+                DASH_GREEN,
+            ),
+        ];
+        for (n, (icon, name, value, count, color)) in lines.iter().enumerate() {
+            let ly = general.y + 92. + n as f32 * 60.;
+            ctx.icons
+                .draw(r, icon, Rect::new(general.x + 30., ly, 34., 34.), *color);
+            widgets::fitted(
+                r,
+                general.x + 82.,
+                ly + 2.,
+                name,
+                BODY,
+                Weight::Regular,
+                TEXT,
+                280.,
+            );
+            widgets::text_right(
+                r,
+                general.x + 570.,
+                ly + 2.,
+                value,
+                BODY,
+                Weight::Regular,
+                *color,
+            );
+            bar(
+                r,
+                Rect::new(general.x + 600., ly + 14., general.w - 630., 8.),
+                *count as f64 / total,
+                *color,
+            );
+        }
+        let ay = general.y + 92. + 5. * 60. + 8.;
+        r.fill(
+            Rect::new(general.x + 30., ay, general.w - 60., 1.5),
+            TEXT.alpha(0.14),
+        );
+        ctx.icons.draw(
+            r,
+            "time-outline",
+            Rect::new(general.x + 30., ay + 24., 34., 34.),
+            MUTED,
+        );
+        widgets::text(
+            r,
+            general.x + 82.,
+            ay + 26.,
+            "Average processing time",
+            BODY,
+            Weight::Regular,
+            TEXT,
+        );
+        widgets::text_right(
+            r,
+            general.right() - 30.,
+            ay + 26.,
+            &format!("{:.0} ms", s.avg_ms),
+            BODY,
+            Weight::Regular,
+            TEXT,
         );
 
-        let x = card.right() + 24.;
-        let w = content().right() - x;
-        for (n, (title, icon, items)) in [
-            ("Top queried", "globe-outline", &o.top_queried),
-            ("Top blocked", "shield-outline", &o.top_blocked),
-            ("Top clients", "desktop-outline", &o.top_clients),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let rect = Rect::new(x, 410. + n as f32 * 215., w, 200.);
-            stats::top_list(r, ctx, rect, icon, "AdGuard", title, items, 3);
+        let clients = Rect::new(x + half + gap, y, half, general.h);
+        list_card(
+            r,
+            clients,
+            "Top clients",
+            None,
+            "Client",
+            "Queries",
+            &o.top_clients,
+            total,
+            TEXT,
+            |n| n.to_owned(),
+        );
+
+        // Domains.
+        let y2 = y + general.h + gap;
+        let h2 = 100. + 5. * 56. + 40.;
+        let queried = Rect::new(x, y2, half, h2);
+        list_card(
+            r,
+            queried,
+            "Top queried domains",
+            None,
+            "Domain",
+            "Queries",
+            &o.top_queried,
+            total,
+            TEXT,
+            |n| n.to_owned(),
+        );
+        let blocked = Rect::new(x + half + gap, y2, half, h2);
+        list_card(
+            r,
+            blocked,
+            "Top blocked domains",
+            Some(short(s.blocked)),
+            "Domain",
+            "Blocked queries",
+            &o.top_blocked,
+            s.blocked.max(1) as f64,
+            DASH_MEMORY,
+            |n| n.to_owned(),
+        );
+
+        // Upstreams.
+        let y3 = y2 + h2 + gap;
+        let upstreams = Rect::new(x, y3, half, h2);
+        let answered: i64 = o.top_upstreams.iter().map(|u| u.1).sum();
+        list_card(
+            r,
+            upstreams,
+            "Top upstreams",
+            None,
+            "Upstream",
+            "Queries",
+            &o.top_upstreams,
+            answered.max(1) as f64,
+            TEXT,
+            |n| n.to_owned(),
+        );
+        let times = Rect::new(x + half + gap, y3, half, h2);
+        card_title(
+            r,
+            times,
+            "Average upstream response time",
+            Some(format!("{:.0} ms", s.avg_ms)),
+        );
+        widgets::text(
+            r,
+            times.x + 30.,
+            times.y + 96.,
+            "Upstream",
+            BODY,
+            Weight::Semibold,
+            TEXT,
+        );
+        widgets::text_right(
+            r,
+            times.right() - 30.,
+            times.y + 96.,
+            "Response time",
+            BODY,
+            Weight::Semibold,
+            TEXT,
+        );
+        for (n, (name, ms)) in o.upstream_ms.iter().take(5).enumerate() {
+            let ly = times.y + 144. + n as f32 * 56.;
+            widgets::fitted(
+                r,
+                times.x + 30.,
+                ly,
+                name,
+                BODY,
+                Weight::Regular,
+                TEXT,
+                times.w - 260.,
+            );
+            widgets::text_right(
+                r,
+                times.right() - 30.,
+                ly,
+                &format!("{ms:.0} ms"),
+                BODY,
+                Weight::Regular,
+                TEXT,
+            );
         }
+        r.pop_clip();
+        self.max_view = (y3 + h2 + 40. + off - 1080.).max(0.);
+    }
+}
+
+fn card_title(r: &mut Renderer, rect: Rect, title: &str, right: Option<String>) {
+    widgets::frost(r, rect);
+    widgets::fitted(
+        r,
+        rect.x + 30.,
+        rect.y + 26.,
+        title,
+        H2,
+        Weight::Semibold,
+        TEXT,
+        rect.w - 200.,
+    );
+    if let Some(right) = right {
+        widgets::text_right(
+            r,
+            rect.right() - 30.,
+            rect.y + 34.,
+            &right,
+            BODY,
+            Weight::Regular,
+            MUTED,
+        );
+    }
+}
+
+/// A thin see-through bar, `fraction` full.
+fn bar(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
+    r.rounded(rect, rect.h / 2., TEXT.alpha(0.16));
+    let w = (rect.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { rect.h } else { 0. });
+    if w > 0. {
+        r.rounded(Rect::new(rect.x, rect.y, w, rect.h), rect.h / 2., color);
+    }
+}
+
+/// A card with a column heading line and up to five rows: name, count with share, and a bar.
+#[allow(clippy::too_many_arguments)]
+fn list_card(
+    r: &mut Renderer,
+    rect: Rect,
+    title: &str,
+    right: Option<String>,
+    first: &str,
+    last: &str,
+    items: &[(String, i64)],
+    total: f64,
+    color: Color,
+    name: impl Fn(&str) -> String,
+) {
+    card_title(r, rect, title, right);
+    widgets::text(
+        r,
+        rect.x + 30.,
+        rect.y + 96.,
+        first,
+        BODY,
+        Weight::Semibold,
+        TEXT,
+    );
+    widgets::text_right(
+        r,
+        rect.right() - 30.,
+        rect.y + 96.,
+        last,
+        BODY,
+        Weight::Semibold,
+        TEXT,
+    );
+    for (n, (label, count)) in items.iter().take(5).enumerate() {
+        let ly = rect.y + 144. + n as f32 * 56.;
+        let share = *count as f64 / total;
+        widgets::fitted(
+            r,
+            rect.x + 30.,
+            ly,
+            &name(label),
+            BODY,
+            Weight::Regular,
+            TEXT,
+            rect.w * 0.4,
+        );
+        widgets::text_right(
+            r,
+            rect.x + 570.,
+            ly,
+            &format!("{} ({:.1}%)", short(*count), share * 100.),
+            BODY,
+            Weight::Regular,
+            color,
+        );
+        bar(
+            r,
+            Rect::new(rect.x + 600., ly + 12., rect.w - 630., 8.),
+            share,
+            color,
+        );
+    }
+}
+
+/// 28 446 as "28.4K", 640 as "640".
+fn short(n: i64) -> String {
+    match n {
+        1_000_000.. => format!("{:.1}M", n as f64 / 1_000_000.),
+        10_000.. => format!("{:.1}K", n as f64 / 1_000.),
+        1_000.. => format!("{:.2}K", n as f64 / 1_000.),
+        _ => n.to_string(),
     }
 }

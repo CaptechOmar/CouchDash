@@ -227,7 +227,7 @@ impl Screen for Sites {
             content().right() - content().x - 1260.,
             380.,
         );
-        r.gradient(side, RADIUS, CARD_TOP, CARD_BOTTOM);
+        crate::ui::widgets::frost(r, side);
         widgets::paragraph(
             r,
             side.x + 30.,

@@ -226,7 +226,7 @@ fn frame(
             TEXT,
         );
     }
-    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+    crate::ui::widgets::frost(r, rect);
     widgets::text(
         r,
         rect.x + 30.,

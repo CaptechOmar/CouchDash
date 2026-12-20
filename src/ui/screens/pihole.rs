@@ -260,7 +260,7 @@ impl Screen for Pihole {
         let w = (content().w - 4. * 20.) / 5.;
         for (i, (value, label, color)) in tiles.iter().enumerate() {
             let rect = Rect::new(content().x + i as f32 * (w + 20.), y, w, 110.);
-            r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+            crate::ui::widgets::frost(r, rect);
             widgets::fitted(
                 r,
                 rect.x + 26.,

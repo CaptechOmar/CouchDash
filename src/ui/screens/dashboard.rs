@@ -1139,7 +1139,7 @@ impl Screen for Dashboard {
                     continue;
                 }
                 Card::Quick => {
-                    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+                    crate::ui::widgets::frost(r, rect);
                     let bar = Rect::new(rect.x + 30., rect.y + 30., rect.w - 60., 80.);
                     let on_bar = focused && column == 0;
                     r.rounded(bar, bar.h / 2., if on_bar { PANEL_HI } else { PANEL });

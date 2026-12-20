@@ -88,6 +88,24 @@ impl Backdrop {
     }
 }
 
+/// A glass panel for pop-ups: the page's blurred glow seen through a dark tint, with a soft edge.
+/// `alpha` fades the whole panel.
+pub fn glass_panel(r: &mut Renderer, ctx: &mut Ctx, rect: Rect, radius: f32, alpha: f32) {
+    let screen = Rect::new(0., 0., 1920., 1080.);
+    r.rounded(rect, radius, BG.alpha(0.92 * alpha));
+    if let Some(t) = soft_art(ctx, ambient().as_deref()) {
+        r.image_part(t, screen, rect, radius, TEXT.alpha(0.55 * alpha));
+    }
+    r.rounded(rect, radius, BG.alpha(0.35 * alpha));
+    r.gradient(
+        rect,
+        radius,
+        TEXT.alpha(0.12 * alpha),
+        TEXT.alpha(0.04 * alpha),
+    );
+    r.border(rect, radius, 2., TEXT.alpha(0.2 * alpha));
+}
+
 static AMBIENT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Remembers the art the dashboard last used, so the other pages can wear the same glow.

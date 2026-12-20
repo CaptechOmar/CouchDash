@@ -606,7 +606,7 @@ impl App {
             let fade = ((4. - (*time - at)) as f32).clamp(0., 0.4) / 0.4;
             let w = r.measure(message, BODY, Weight::Semibold) + 64.;
             let rect = Rect::new((1920. - w) / 2., 960., w, 64.);
-            r.rounded(rect, 32., PANEL_HI.alpha(fade));
+            super::screens::common::glass_panel(r, &mut ctx, rect, BUTTON_RADIUS, fade);
             widgets::text(
                 r,
                 rect.x + 32.,

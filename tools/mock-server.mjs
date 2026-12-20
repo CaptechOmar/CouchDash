@@ -429,8 +429,15 @@ function adguard(url, method, headers) {
       dns_queries: hours,
       blocked_filtering: hours.map((h) => Math.round(h * 0.23)),
       top_queried_domains: [{ 'api.example.com': 1820 }, { 'cdn.example.net': 1304 }, { 'time.example.org': 902 }],
-      top_blocked_domains: [{ 'ads.tracker.example': 960 }, { 'telemetry.example.com': 611 }, { 'metrics.example.net': 402 }],
-      top_clients: [{ '192.168.1.40': 5210 }, { '192.168.1.52': 3340 }, { '192.168.1.77': 1210 }],
+      top_blocked_domains: [{ 'ads.tracker.example': 960 }, { 'telemetry.example.com': 611 }, { 'metrics.example.net': 402 }, { 'events.example.org': 250 }],
+      top_clients: [{ '192.168.1.40': 5210 }, { '192.168.1.52': 3340 }, { '192.168.1.77': 1210 }, { '192.168.1.20': 640 }],
+      top_upstreams_responses: [{ '192.0.2.53:53': 5100 }, { '198.51.100.53:53': 3200 }, { '203.0.113.53:53': 900 }],
+      top_upstreams_avg_time: [{ '192.0.2.53:53': 0.204 }, { '198.51.100.53:53': 0.158 }, { '203.0.113.53:53': 0.09 }],
+      num_replaced_safebrowsing: 0,
+      num_replaced_parental: 11,
+      num_replaced_safesearch: 3,
+      replaced_safebrowsing: hours.map(() => 0),
+      replaced_parental: hours.map((h, i) => (i % 7 === 0 ? 2 : 0)),
     };
   }
   if (p === '/control/protection' && method === 'POST') return {};

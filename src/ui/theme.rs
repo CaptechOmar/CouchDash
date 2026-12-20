@@ -60,6 +60,8 @@ pub const SMALL: f32 = 22.;
 /// Card header titles (one line with the source).
 pub const CARD_TITLE: f32 = 28.;
 pub const RADIUS: f32 = 18.;
+/// Corners of buttons and small floating panels.
+pub const BUTTON_RADIUS: f32 = 20.;
 
 pub const POSTER_W: f32 = 200.;
 pub const POSTER_H: f32 = 300.;

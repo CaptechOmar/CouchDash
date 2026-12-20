@@ -110,13 +110,13 @@ impl Screen for Menu {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.7));
+        r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.5));
         let w = 760.;
         let header = if self.subtitle.is_empty() { 100. } else { 140. };
         let list_h = (self.items.len() as f32 * ROW).min(1080. - 240. - header);
         let h = header + list_h + 40.;
         let panel = Rect::new((1920. - w) / 2., (1080. - h) / 2., w, h);
-        r.rounded(panel, 24., PANEL);
+        super::screens::common::glass_panel(r, ctx, panel, 28., 1.);
         widgets::fitted(
             r,
             panel.x + 40.,
@@ -156,7 +156,8 @@ impl Screen for Menu {
             crate::ui::hit(row, crate::ui::zone::MENU, i);
             let focused = i == self.focus;
             if focused {
-                r.rounded(row, 14., PANEL_HI);
+                r.rounded(row, 18., TEXT.alpha(0.14));
+                r.border(row, 18., 1.5, TEXT.alpha(0.22));
             }
             if !item.icon.is_empty() {
                 ctx.icons.draw(

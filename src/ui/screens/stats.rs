@@ -9,7 +9,7 @@ pub fn tiles(r: &mut Renderer, y: f32, items: &[(String, &str, Color)]) {
     let w = (content().w - (n - 1.) * 20.) / n;
     for (i, (value, label, color)) in items.iter().enumerate() {
         let rect = Rect::new(content().x + i as f32 * (w + 20.), y, w, 110.);
-        r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+        crate::ui::widgets::frost(r, rect);
         widgets::fitted(
             r,
             rect.x + 26.,

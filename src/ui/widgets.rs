@@ -149,6 +149,13 @@ pub fn paragraph(
 
 /// The dashboard card: teal gradient, icon, small accent "from" label and a title.
 /// Returns the y where the body starts.
+/// The frosted-glass panel every card shares: the page's glow shows through it.
+pub fn frost(r: &mut Renderer, rect: Rect) {
+    r.rounded(rect, RADIUS, BG.alpha(0.42));
+    r.gradient(rect, RADIUS, TEXT.alpha(0.1), TEXT.alpha(0.03));
+    r.border(rect, RADIUS, 2., TEXT.alpha(0.16));
+}
+
 pub fn card(
     r: &mut Renderer,
     icons: &Icons,
@@ -157,7 +164,7 @@ pub fn card(
     from: &str,
     title: &str,
 ) -> f32 {
-    r.gradient(rect, RADIUS, CARD_TOP, CARD_BOTTOM);
+    frost(r, rect);
     icons.draw(
         r,
         icon,
@@ -308,9 +315,16 @@ pub fn row(r: &mut Renderer, rect: Rect, focused: bool) {
 }
 
 pub fn button(r: &mut Renderer, icons: &Icons, rect: Rect, icon: &str, label: &str, focused: bool) {
-    let bg = if focused { TEXT } else { PANEL_HI };
+    // Glass: a see-through tint and a soft edge, solid light when focused.
     let fg = if focused { BG } else { TEXT };
-    r.rounded(rect, rect.h / 2., bg);
+    let radius = BUTTON_RADIUS.min(rect.h / 2.);
+    if focused {
+        r.rounded(rect, radius, TEXT.alpha(0.92));
+    } else {
+        r.rounded(rect, radius, BG.alpha(0.35));
+        r.rounded(rect, radius, TEXT.alpha(0.12));
+        r.border(rect, radius, 1.5, TEXT.alpha(0.16));
+    }
     let tw = r.measure(label, BODY, Weight::Semibold);
     let icon_w = if icon.is_empty() { 0. } else { 40. };
     let x = rect.x + (rect.w - tw - icon_w) / 2.;
@@ -415,6 +429,11 @@ impl Scroll {
         } else if end + pad > self.target + size {
             self.target = end + pad - size;
         }
+    }
+
+    /// Moves the view to `y` (clamped to zero), easing there.
+    pub fn to(&mut self, y: f32) {
+        self.target = y.max(0.);
     }
 
     pub fn reset(&mut self) {

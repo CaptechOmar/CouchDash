@@ -33,6 +33,16 @@ pub struct Overview {
     pub top_queried: Vec<(String, i64)>,
     pub top_blocked: Vec<(String, i64)>,
     pub top_clients: Vec<(String, i64)>,
+    pub top_upstreams: Vec<(String, i64)>,
+    /// Average answer time per upstream, in milliseconds.
+    pub upstream_ms: Vec<(String, f64)>,
+    /// Queries answered by the safe browsing, parental and safe search filters.
+    pub threats: i64,
+    pub adult: i64,
+    pub safe_search: i64,
+    /// Per bucket, oldest first, like `history`.
+    pub threat_history: Vec<i64>,
+    pub adult_history: Vec<i64>,
 }
 
 fn explain(response: &Response) -> String {
@@ -79,6 +89,15 @@ fn pairs(v: Option<&Value>) -> Vec<(String, i64)> {
         .collect()
 }
 
+fn pairs_f(v: Option<&Value>) -> Vec<(String, f64)> {
+    list(v.unwrap_or(&Value::Null))
+        .iter()
+        .filter_map(Value::as_object)
+        .filter_map(|o| o.iter().next())
+        .map(|(k, v)| (k.clone(), v.as_f64().unwrap_or(0.)))
+        .collect()
+}
+
 fn numbers(v: Option<&Value>) -> Vec<i64> {
     list(v.unwrap_or(&Value::Null))
         .iter()
@@ -122,6 +141,16 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
         top_queried: pairs(stats.get("top_queried_domains")),
         top_blocked: pairs(stats.get("top_blocked_domains")),
         top_clients: pairs(stats.get("top_clients")),
+        top_upstreams: pairs(stats.get("top_upstreams_responses")),
+        upstream_ms: pairs_f(stats.get("top_upstreams_avg_time"))
+            .into_iter()
+            .map(|(k, seconds)| (k, seconds * 1000.))
+            .collect(),
+        threats: i(&stats, "num_replaced_safebrowsing"),
+        adult: i(&stats, "num_replaced_parental"),
+        safe_search: i(&stats, "num_replaced_safesearch"),
+        threat_history: numbers(stats.get("replaced_safebrowsing")),
+        adult_history: numbers(stats.get("replaced_parental")),
     })
 }
 
@@ -161,7 +190,11 @@ mod tests {
                     "dns_queries":[10,20,30],"blocked_filtering":[1,2],
                     "top_queried_domains":[{"a.example":40},{"b.example":10}],
                     "top_blocked_domains":[{"ads.example":25}],
-                    "top_clients":[{"192.168.1.40":900}]}"#,
+                    "top_clients":[{"192.168.1.40":900}],
+                    "top_upstreams_responses":[{"192.168.1.1:53":30}],
+                    "top_upstreams_avg_time":[{"192.168.1.1:53":0.0123}],
+                    "num_replaced_safebrowsing":3,"num_replaced_parental":4,"num_replaced_safesearch":5,
+                    "replaced_safebrowsing":[0,1],"replaced_parental":[2,0]}"#,
             );
         let o = overview(&fake, &config()).unwrap();
         assert_eq!(o.summary.queries, 2000);
@@ -174,6 +207,10 @@ mod tests {
         assert_eq!(o.history, vec![(10, 1), (20, 2), (30, 0)]);
         assert_eq!(o.top_queried[0], ("a.example".into(), 40));
         assert_eq!(o.top_clients, vec![("192.168.1.40".into(), 900)]);
+        assert_eq!(o.top_upstreams, vec![("192.168.1.1:53".into(), 30)]);
+        assert!((o.upstream_ms[0].1 - 12.3).abs() < 1e-9);
+        assert_eq!((o.threats, o.adult, o.safe_search), (3, 4, 5));
+        assert_eq!(o.adult_history, vec![2, 0]);
     }
 
     #[test]
