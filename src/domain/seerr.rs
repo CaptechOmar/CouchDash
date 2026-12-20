@@ -172,6 +172,166 @@ pub fn discover(t: &dyn Transport, c: &ServiceConfig, row: Row) -> ApiResult<Vec
     Ok(results(&json, kind))
 }
 
+/// One section of Seerr's Discover page, in the order and with the on/off state the signed-in
+/// user's server has set (`/settings/discover`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    RecentlyAdded,
+    RecentRequests,
+    Watchlist,
+    Trending,
+    PopularMovies,
+    MovieGenres,
+    UpcomingMovies,
+    Studios,
+    PopularTv,
+    TvGenres,
+    UpcomingTv,
+    Networks,
+}
+
+impl Section {
+    /// Seerr's own order, used when the server's settings cannot be read.
+    pub const DEFAULT: [Self; 12] = [
+        Self::RecentlyAdded,
+        Self::RecentRequests,
+        Self::Watchlist,
+        Self::Trending,
+        Self::PopularMovies,
+        Self::MovieGenres,
+        Self::UpcomingMovies,
+        Self::Studios,
+        Self::PopularTv,
+        Self::TvGenres,
+        Self::UpcomingTv,
+        Self::Networks,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::RecentlyAdded => "Recently Added",
+            Self::RecentRequests => "Recent Requests",
+            Self::Watchlist => "Your Watchlist",
+            Self::Trending => "Trending",
+            Self::PopularMovies => "Popular Movies",
+            Self::MovieGenres => "Movie Genres",
+            Self::UpcomingMovies => "Upcoming Movies",
+            Self::Studios => "Studios",
+            Self::PopularTv => "Popular Series",
+            Self::TvGenres => "Series Genres",
+            Self::UpcomingTv => "Upcoming Series",
+            Self::Networks => "Networks",
+        }
+    }
+
+    fn from_type(n: i64) -> Option<Self> {
+        Some(match n {
+            1 => Self::RecentlyAdded,
+            2 => Self::RecentRequests,
+            3 => Self::Watchlist,
+            4 => Self::Trending,
+            5 => Self::PopularMovies,
+            6 => Self::MovieGenres,
+            7 => Self::UpcomingMovies,
+            8 => Self::Studios,
+            9 => Self::PopularTv,
+            10 => Self::TvGenres,
+            11 => Self::UpcomingTv,
+            12 => Self::Networks,
+            _ => return None,
+        })
+    }
+}
+
+/// The enabled built-in sections, in the server's order. Custom sliders are left out.
+pub fn sections(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Vec<Section>> {
+    let json = get(t, c, "/settings/discover")?;
+    let mut found: Vec<(i64, Section)> = list(&json)
+        .iter()
+        .filter(|v| v.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+        .filter_map(|v| Some((i(v, "order"), Section::from_type(i(v, "type"))?)))
+        .collect();
+    found.sort_by_key(|(order, _)| *order);
+    Ok(found.into_iter().map(|(_, section)| section).collect())
+}
+
+/// The newest titles in the library, with their details filled in.
+pub fn recently_added(t: &dyn Transport, c: &ServiceConfig, take: usize) -> ApiResult<Vec<Media>> {
+    let json = get(
+        t,
+        c,
+        &format!("/media?filter=allavailable&take={take}&skip=0&sort=mediaAdded"),
+    )?;
+    Ok(list(json.get("results").unwrap_or(&Value::Null))
+        .iter()
+        .filter_map(|v| {
+            let kind = MediaType::parse(&s(v, "mediaType"))?;
+            let mut media = details(t, c, kind, i(v, "tmdbId")).ok()?.media;
+            media.status = i(v, "status").max(media.status);
+            Some(media)
+        })
+        .collect())
+}
+
+/// The signed-in user's watchlist as titles (the newest `take`).
+pub fn watchlist_media(t: &dyn Transport, c: &ServiceConfig, take: usize) -> ApiResult<Vec<Media>> {
+    Ok(watchlist(t, c)?
+        .into_iter()
+        .take(take)
+        .filter_map(|(kind, id)| details(t, c, kind, id).ok().map(|d| d.media))
+        .collect())
+}
+
+/// Genres as (id, name).
+pub fn genres(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+) -> ApiResult<Vec<(i64, String)>> {
+    let json = get(t, c, &format!("/genres/{}", kind.key()))?;
+    Ok(list(&json)
+        .iter()
+        .map(|g| (i(g, "id"), s(g, "name")))
+        .filter(|(id, name)| *id > 0 && !name.is_empty())
+        .collect())
+}
+
+/// Film studios Seerr offers, as TMDB company ids.
+pub const STUDIOS: [(i64, &str); 8] = [
+    (2, "Walt Disney Pictures"),
+    (3, "Pixar"),
+    (127_928, "20th Century Studios"),
+    (34, "Sony Pictures"),
+    (174, "Warner Bros. Pictures"),
+    (33, "Universal Pictures"),
+    (4, "Paramount"),
+    (521, "DreamWorks Animation"),
+];
+
+/// Networks Seerr offers, as TMDB network ids.
+pub const NETWORKS: [(i64, &str); 10] = [
+    (213, "Netflix"),
+    (2739, "Disney+"),
+    (1024, "Prime Video"),
+    (49, "HBO"),
+    (2552, "Apple TV+"),
+    (453, "Hulu"),
+    (4330, "Paramount+"),
+    (3353, "Peacock"),
+    (67, "Showtime"),
+    (174, "AMC"),
+];
+
+/// Titles from any Seerr discover path (a genre, studio or network), first page.
+pub fn browse(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Vec<Media>> {
+    let json = get(t, c, &format!("{path}?page=1"))?;
+    let kind = path
+        .starts_with("/discover/movies")
+        .then_some(MediaType::Movie)
+        .or_else(|| path.starts_with("/discover/tv").then_some(MediaType::Tv));
+    Ok(results(&json, kind))
+}
+
 pub fn search(t: &dyn Transport, c: &ServiceConfig, query: &str) -> ApiResult<Vec<Media>> {
     let json = get(
         t,
@@ -694,6 +854,47 @@ mod tests {
         assert_eq!(r.outcome().1, "Partly available");
         r.status = 3;
         assert_eq!(r.outcome(), (Outcome::Declined, "Declined"));
+    }
+
+    #[test]
+    fn sections_follow_the_servers_order_and_skip_disabled_ones() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/settings/discover",
+            200,
+            r#"[{"id":1,"type":4,"enabled":true,"order":2},
+                {"id":2,"type":1,"enabled":true,"order":0},
+                {"id":3,"type":8,"enabled":false,"order":1},
+                {"id":4,"type":13,"enabled":true,"order":3}]"#,
+        );
+        assert_eq!(
+            sections(&fake, &config()).unwrap(),
+            vec![Section::RecentlyAdded, Section::Trending]
+        );
+    }
+
+    #[test]
+    fn genres_and_browsing_read_titles() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v1/genres/movie",
+                200,
+                r#"[{"id":28,"name":"Action"},{"id":12,"name":"Adventure"}]"#,
+            )
+            .on(
+                Method::Get,
+                "/api/v1/discover/movies/genre/28",
+                200,
+                r#"{"results":[{"id":1,"title":"A","releaseDate":"2020-01-01"}]}"#,
+            );
+        assert_eq!(
+            genres(&fake, &config(), MediaType::Movie).unwrap()[0],
+            (28, "Action".into())
+        );
+        let items = browse(&fake, &config(), "/discover/movies/genre/28").unwrap();
+        assert_eq!(items[0].title, "A");
+        assert_eq!(items[0].kind, MediaType::Movie);
     }
 
     #[test]

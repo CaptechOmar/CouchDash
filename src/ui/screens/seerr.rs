@@ -7,7 +7,7 @@ use super::common::{
 use super::radarr::{action_row, detail_layout};
 use crate::core::config::ServiceKind;
 use crate::domain::seerr::{
-    self, Details, Filter, Issue, Media, MediaType, Request, Row, availability_label,
+    self, Details, Filter, Issue, Media, MediaType, Request, availability_label,
 };
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{
@@ -83,11 +83,7 @@ pub fn request_menu(ctx: &Ctx, request: &Request) -> Menu {
 pub struct Seerr {
     tabs: Tabs,
     view: usize,
-    rows: Vec<Loader<Vec<Media>>>,
-    row: usize,
-    columns: Vec<usize>,
-    row_scroll: Vec<Scroll>,
-    scroll: Scroll,
+    discover: super::discover::Discover,
     requests: Loader<Vec<Request>>,
     filter: Filter,
     issues: Loader<Vec<Issue>>,
@@ -100,11 +96,7 @@ impl Default for Seerr {
         Self {
             tabs: Tabs::new(&["Discover", "Requests", "Issues", "Search"]),
             view: 0,
-            rows: Row::ALL.iter().map(|_| Loader::default()).collect(),
-            row: 0,
-            columns: vec![0; Row::ALL.len()],
-            row_scroll: vec![Scroll::default(); Row::ALL.len()],
-            scroll: Scroll::default(),
+            discover: Default::default(),
             requests: Loader::default(),
             filter: Filter::All,
             issues: Loader::default(),
@@ -135,11 +127,8 @@ impl Screen for Seerr {
             }
             return true;
         }
-        let rows = crate::ui::zone::ROWS;
-        if self.view == 0 && hit.zone >= rows && ((hit.zone - rows) as usize) < self.rows.len() {
+        if self.view == 0 && self.discover.point(hit) {
             self.tabs.focused = false;
-            self.row = (hit.zone - rows) as usize;
-            self.columns[self.row] = hit.index;
             return true;
         }
         if hit.zone == crate::ui::zone::CONTENT && self.view > 0 {
@@ -156,27 +145,7 @@ impl Screen for Seerr {
         }
         let config = ctx.config(KIND).clone();
         match self.view {
-            0 => {
-                for (loader, row) in self.rows.iter_mut().zip(Row::ALL) {
-                    loader.poll(ctx.jobs);
-                    if loader.due(ctx.jobs, ctx.time, 1800.) {
-                        let c = config.clone();
-                        let (key, country) = (ctx.settings.tmdb(), ctx.settings.rating_country());
-                        loader.request(ctx.jobs, ctx.time, move |t| {
-                            let mut items = seerr::discover(t, &c, row)?;
-                            // Age ratings from TMDB when there is a key (one call per title).
-                            if !key.is_empty() {
-                                for m in &mut items {
-                                    m.certification = crate::domain::discover::tmdb_certification(
-                                        t, &key, m.kind, m.tmdb_id, country,
-                                    );
-                                }
-                            }
-                            Ok(items)
-                        });
-                    }
-                }
-            }
+            0 => self.discover.update(ctx),
             1 => {
                 self.requests.poll(ctx.jobs);
                 if self.requests.due(ctx.jobs, ctx.time, 60.) {
@@ -215,28 +184,11 @@ impl Screen for Seerr {
             TabEvent::Content => {}
         }
         match self.view {
-            0 => {
-                let len = self.rows[self.row].data.as_ref().map_or(0, Vec::len);
-                let column = &mut self.columns[self.row];
-                match key {
-                    Key::Up if self.row == 0 => self.tabs.focused = true,
-                    Key::Up => self.row -= 1,
-                    Key::Down if self.row + 1 < self.rows.len() => self.row += 1,
-                    Key::Left if *column == 0 => return Action::FocusRail,
-                    Key::Left => *column -= 1,
-                    Key::Right if *column + 1 < len => *column += 1,
-                    Key::Ok => {
-                        if let Some(media) = self.rows[self.row]
-                            .data
-                            .as_ref()
-                            .and_then(|r| r.get(*column))
-                        {
-                            return Action::Push(Box::new(MediaDetail::new(media.clone())));
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            0 => match self.discover.key(key, ctx) {
+                Some(super::discover::Outcome::TabsUp) => self.tabs.focused = true,
+                Some(super::discover::Outcome::Action(action)) => return action,
+                None => {}
+            },
             1 => {
                 let items = self.requests.data.as_deref().unwrap_or(&[]);
                 if let Some(next) = list_move(self.list_focus[0], items.len(), key) {
@@ -323,81 +275,7 @@ impl Screen for Seerr {
         let focused = !self.tabs.focused;
         let area = Rect::new(content().x, top, content().w, 1080. - top - 20.);
         match self.view {
-            0 => {
-                let row_h = 470.;
-                self.scroll.follow(
-                    self.row as f32 * row_h,
-                    (self.row + 1) as f32 * row_h,
-                    area.h,
-                );
-                self.scroll.step();
-                r.push_clip(Rect::new(
-                    area.x - 20.,
-                    area.y - 10.,
-                    area.w + 40.,
-                    area.h + 10.,
-                ));
-                let poster_w = 190.;
-                let step = poster_w + 30.;
-                for (i, row) in Row::ALL.iter().enumerate() {
-                    let y = area.y + i as f32 * row_h - self.scroll.offset;
-                    if y + row_h < area.y || y > 1080. {
-                        continue;
-                    }
-                    widgets::text(r, area.x, y, row.title(), H2, Weight::Semibold, TEXT);
-                    let loader = &self.rows[i];
-                    let line = Rect::new(area.x, y + 60., area.w, row_h - 80.);
-                    if widgets::status(
-                        r,
-                        ctx.icons,
-                        line.x,
-                        line.y,
-                        loader.loading(),
-                        loader.error.as_deref(),
-                        loader.data.is_some(),
-                    ) {
-                        continue;
-                    }
-                    let items = loader.data.as_deref().unwrap_or(&[]);
-                    let column = self.columns[i].min(items.len().saturating_sub(1));
-                    let scroll = &mut self.row_scroll[i];
-                    if i == self.row {
-                        scroll.follow(
-                            column as f32 * step,
-                            column as f32 * step + poster_w,
-                            line.w,
-                        );
-                    }
-                    scroll.step();
-                    let offset = scroll.offset;
-                    for (n, media) in items.iter().enumerate() {
-                        let x = line.x + n as f32 * step - offset;
-                        if x + step < line.x - 20. || x > line.right() + 20. {
-                            continue;
-                        }
-                        let texture = public_poster(ctx, media.poster.as_deref());
-                        let label = availability_label(media.status);
-                        let badge =
-                            (!label.is_empty()).then(|| (label, status_color(media.status)));
-                        widgets::poster(
-                            r,
-                            ctx.icons,
-                            Rect::new(x, line.y, poster_w, line.h),
-                            texture,
-                            &media.title,
-                            &format::year_rated(&media.year, &media.certification),
-                            focused && i == self.row && n == column,
-                            badge,
-                        );
-                        crate::ui::hit(
-                            Rect::new(x, line.y, poster_w, poster_w * 1.5),
-                            crate::ui::zone::ROWS + i as u16,
-                            n,
-                        );
-                    }
-                }
-                r.pop_clip();
-            }
+            0 => self.discover.draw(r, ctx, area, focused),
             1 => {
                 let label = if self.filter == Filter::Pending {
                     "Pending only · hold OK to show all"
@@ -603,6 +481,9 @@ impl Screen for Seerr {
 /// Search results grid.
 pub struct SearchResults {
     query: String,
+    /// A Seerr discover path to list instead of searching (genre, studio, network), with the
+    /// title to show.
+    browse: Option<(String, String)>,
     results: Loader<Vec<Media>>,
     focus: usize,
     scroll: Scroll,
@@ -610,9 +491,17 @@ pub struct SearchResults {
 }
 
 impl SearchResults {
+    /// Lists what Seerr's discover `path` returns, headed `title`.
+    pub fn browse(title: String, path: String) -> Self {
+        let mut s = Self::new(String::new());
+        s.browse = Some((title, path));
+        s
+    }
+
     pub fn new(query: String) -> Self {
         Self {
             query,
+            browse: None,
             results: Loader::default(),
             focus: 0,
             scroll: Scroll::default(),
@@ -635,8 +524,12 @@ impl Screen for SearchResults {
         if !self.started {
             self.started = true;
             let (c, q) = (ctx.config(KIND).clone(), self.query.clone());
+            let path = self.browse.as_ref().map(|b| b.1.clone());
             self.results
-                .request(ctx.jobs, ctx.time, move |t| seerr::search(t, &c, &q));
+                .request(ctx.jobs, ctx.time, move |t| match path {
+                    Some(path) => seerr::browse(t, &c, &path),
+                    None => seerr::search(t, &c, &q),
+                });
         }
     }
 
@@ -657,16 +550,21 @@ impl Screen for SearchResults {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, content().x, TOP, "Search");
-        widgets::text(
-            r,
-            content().x,
-            TOP + 86.,
-            &format!("Results for \u{201c}{}\u{201d}", self.query),
-            BODY,
-            Weight::Regular,
-            MUTED,
-        );
+        match &self.browse {
+            Some((title, _)) => widgets::heading(r, content().x, TOP, title),
+            None => {
+                widgets::heading(r, content().x, TOP, "Search");
+                widgets::text(
+                    r,
+                    content().x,
+                    TOP + 86.,
+                    &format!("Results for \u{201c}{}\u{201d}", self.query),
+                    BODY,
+                    Weight::Regular,
+                    MUTED,
+                );
+            }
+        }
         let area = Rect::new(content().x, 220., content().w, 730.);
         if widgets::status(
             r,

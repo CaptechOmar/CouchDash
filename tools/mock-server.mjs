@@ -400,6 +400,10 @@ function seerr(url) {
     const m = seerrMedia(Number(detail[2]) - 9000, detail[1]);
     return { ...m, id: Number(detail[2]), mediaInfo: Number(detail[2]) === 9000 ? { status: 3, requests: [{ status: 2, requestedBy: { displayName: 'Sam' } }, { status: 2, requestedBy: { displayName: 'Alex' } }, { status: 2, requestedBy: { displayName: 'Robin' } }] } : m.mediaInfo, genres: [{ name: 'Sci-Fi' }, { name: 'Drama' }], runtime: 166, episodeRunTime: [48], tagline: 'Invented for previews.', externalIds: { tvdbId: 5000 + (Number(detail[2]) % 8) }, releases: { results: [{ iso_3166_1: 'GB', release_dates: [{ certification: '12A', type: 3 }] }, { iso_3166_1: 'US', release_dates: [{ certification: 'PG-13', type: 3 }] }] }, contentRatings: { results: [{ iso_3166_1: 'GB', rating: '15' }, { iso_3166_1: 'US', rating: 'TV-MA' }] }, seasons: detail[1] === 'tv' ? [0, 1, 2, 3].map((n) => ({ seasonNumber: n, name: n ? `Season ${n}` : 'Specials', episodeCount: 8 })) : undefined };
   }
+  if (p === '/settings/discover') return [4, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12].map((type, order) => ({ id: type, type, enabled: type !== 3, order }));
+  if (p === '/genres/movie' || p === '/genres/tv') return ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Drama'].map((name, i) => ({ id: 10 + i, name }));
+  if (p === '/media') return { results: Array.from({ length: 6 }, (_, i) => ({ tmdbId: 9000 + i, mediaType: i % 2 ? 'tv' : 'movie', status: 5 })) };
+  if (p.startsWith('/discover/movies/genre/') || p.startsWith('/discover/movies/studio/') || p.startsWith('/discover/tv/genre/') || p.startsWith('/discover/tv/network/')) return { results: Array.from({ length: 12 }, (_, i) => seerrMedia(i, p.includes('/tv/') ? 'tv' : 'movie')) };
   if (p === '/request') {
     return {
       results: Array.from({ length: 5 }, (_, i) => ({
