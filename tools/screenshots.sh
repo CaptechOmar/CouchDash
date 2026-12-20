@@ -10,24 +10,41 @@ node "$ROOT/tools/mock-server.mjs" 7979 > /tmp/brewdash-mock.log &
 MOCK=$!
 trap 'kill $MOCK' EXIT
 sleep 1
-export BREWDASH_SETTINGS=/tmp/brewdash-shot-settings.json
+
 export LIBGL_ALWAYS_SOFTWARE=1
 export BREWDASH_TMDB_URL=http://127.0.0.1:7979/tmdb/3
 export BREWDASH_TRAKT_URL=http://127.0.0.1:7979/trakt
 export BREWDASH_TVMAZE_URL=http://127.0.0.1:7979/tvmaze
 export BREWDASH_ANILIST_URL=http://127.0.0.1:7979/anilist
+# Software GL makes each run slow, so a few run side by side. Each has its own settings file.
+JOBS=${BREWDASH_SHOT_JOBS:-3}
+PIDS=""
+COUNT=0
+launch() {
+  settings=$1
+  name=$2
+  keys=$3
+  frames=$4
+  (
+    export BREWDASH_SETTINGS="${TMPDIR:-/tmp}/brewdash-shot-$name.json"
+    cp "$settings" "$BREWDASH_SETTINGS"
+    xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" --assets "$ROOT/assets" --frames "$frames" --keys "$keys" --screenshot "$OUT/$name.png" > /dev/null 2>&1 || echo "failed: $name"
+    rm -f "$BREWDASH_SETTINGS"
+  ) &
+  PIDS="$PIDS $!"
+  COUNT=$((COUNT + 1))
+  if [ $((COUNT % JOBS)) -eq 0 ]; then
+    wait $PIDS
+    PIDS=""
+  fi
+  sleep 0.3
+}
 shot() {
-  name=$1
-  keys=$2
-  cp "${TMPDIR:-/tmp}/brewdash-mock-settings.json" "$BREWDASH_SETTINGS"
-  xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" --assets "$ROOT/assets" --frames "${3:-260}" --keys "$keys" --screenshot "$OUT/$name.png" > /dev/null 2>&1 || echo "failed: $name"
+  launch "${TMPDIR:-/tmp}/brewdash-mock-settings.json" "$1" "$2" "${3:-260}"
 }
 # Like shot, with AdGuard Home, MySpeed, dashdot and qBittorrent switched on (13 side menu entries).
 shotx() {
-  name=$1
-  keys=$2
-  cp "${TMPDIR:-/tmp}/brewdash-mock-settings-extra.json" "$BREWDASH_SETTINGS"
-  xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" --assets "$ROOT/assets" --frames "${3:-260}" --keys "$keys" --screenshot "$OUT/$name.png" > /dev/null 2>&1 || echo "failed: $name"
+  launch "${TMPDIR:-/tmp}/brewdash-mock-settings-extra.json" "$1" "$2" "${3:-260}"
 }
 shot dashboard ""
 shot dashboard-scrolled "down,down,down,down"
@@ -73,3 +90,4 @@ shotx rail-all "back,down,down" 120
 shotx settings-all "back,down,down,down,down,down,down,down,down,down,down,down,down,ok,down,down,down,down,down,down,down,down,down,down" 1100
 shotx dashboard-services "down,down,down,down,down" 420
 shotx dashboard-customise "down,right,right,right,right,right,right,ok" 420
+wait $PIDS 2>/dev/null || true

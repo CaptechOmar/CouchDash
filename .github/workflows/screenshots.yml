@@ -33,7 +33,7 @@ jobs:
   render:
     name: Render native UI against mock APIs
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       CARGO_TERM_COLOR: always
       LIBGL_ALWAYS_SOFTWARE: '1'
