@@ -1,4 +1,4 @@
-# Working on BrewDash
+# Working on CouchDash
 
 ## Rules
 - Conventional Commits for every commit and PR title.

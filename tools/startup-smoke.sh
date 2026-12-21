@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts BrewDash the way webOS does and checks that it keeps running:
+# Starts CouchDash the way webOS does and checks that it keeps running:
 # - launch data as a JSON object in the first argument,
 # - no settings override, and a home folder the app cannot write to.
 # Run on Linux/WSL with xvfb:  sh tools/startup-smoke.sh <binary>
@@ -18,7 +18,7 @@ LOG="$WORK/out.txt"
 if ! xvfb-run -a -s '-screen 0 1920x1080x24' "$BIN" \
   '{"@system_native_app":true,"nid":"tv.captechomar.couchdash"}' \
   --assets "$ROOT/assets" --frames 30 >"$LOG" 2>&1; then
-  echo "BrewDash exited with an error when started like the TV starts it:"
+  echo "CouchDash exited with an error when started like the TV starts it:"
   cat "$LOG"
   exit 1
 fi

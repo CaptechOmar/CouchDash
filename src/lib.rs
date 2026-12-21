@@ -1,4 +1,4 @@
-//! BrewDash: a native webOS dashboard and remote for SABnzbd, Radarr, Sonarr and Seerr.
+//! CouchDash: a native webOS dashboard and remote for SABnzbd, Radarr, Sonarr and Seerr.
 //!
 //! Layers (dependencies point downwards only):
 //! - `ui`: screens, focus navigation and layout. Talks to `domain::Services`, never to HTTP.

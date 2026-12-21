@@ -16,7 +16,7 @@ pub enum ServiceKind {
     Qbittorrent,
 }
 
-/// How a service lets BrewDash in.
+/// How a service lets CouchDash in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Needs {
     /// An API key (or Pi-hole's app password).

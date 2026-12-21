@@ -1,6 +1,6 @@
 //! Opens one of the user's local sites. A native SDL app cannot render web pages, so on the TV
 //! the site opens in its own small web app when one is installed (`tools/site-apps.mjs`), and
-//! in LG's web browser otherwise (BrewDash keeps running behind either); on a desktop it opens
+//! in LG's web browser otherwise (CouchDash keeps running behind either); on a desktop it opens
 //! in the default browser.
 use crate::core::config::local_url;
 

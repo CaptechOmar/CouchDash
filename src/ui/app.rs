@@ -772,7 +772,7 @@ mod tests {
             Some(12),
             "Back from a section focuses the rail"
         );
-        for _ in 0..3 {
+        for _ in 0..6 {
             app.key(Key::Up);
         }
         app.key(Key::Ok);

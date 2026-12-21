@@ -1,8 +1,8 @@
 // Build one small web app per site in "My sites", so each site can sit in the TV's launcher
-// and open full screen without the browser's address bar. BrewDash opens a site through its
+// and open full screen without the browser's address bar. CouchDash opens a site through its
 // app when that app is installed, and in the TV's browser otherwise.
 //   node tools/site-apps.mjs <settings.json or sites.json> [outdir]
-// The input is BrewDash's settings file (it has a "sites" list) or a plain list of
+// The input is CouchDash's settings file (it has a "sites" list) or a plain list of
 // {"name", "url"} objects. Output: <outdir>/app.brewdash.site.<slug>_1.0.0_all.ipk
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -62,13 +62,13 @@ for (const { name = '', url = '' } of sites) {
   const manifest = {
     id,
     version: '1.0.0',
-    vendor: 'BrewDash',
+    vendor: 'CouchDash',
     type: 'web',
     main: 'index.html',
     title: name.trim() || 'Site',
     icon: 'icon.png',
     largeIcon: 'icon-large.png',
-    appDescription: 'A site from BrewDash\'s "My sites".',
+    appDescription: 'A site from CouchDash\'s "My sites".',
     resolution: '1920x1080',
     iconColor: '#14161b',
     bgColor: '#0f1115',

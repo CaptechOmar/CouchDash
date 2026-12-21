@@ -1,10 +1,10 @@
-# BrewDash
+# CouchDash
 
-BrewDash is a native app for LG webOS TVs that brings your home media server to the big screen. It shows a dashboard of what is downloading, airing and new, and gives each of your apps a full screen of its own, all driven by the TV remote.
+CouchDash is a native app for LG webOS TVs that brings your home media server to the big screen. It shows a dashboard of what is downloading, airing and new, and gives each of your apps a full screen of its own, all driven by the TV remote.
 
 It works with:
 
-| Service | What BrewDash does with it |
+| Service | What CouchDash does with it |
 | --- | --- |
 | **SABnzbd** | Download queue, history, statistics, speed limits, news servers |
 | **Radarr** | Movie library, details, searches, adding movies, queue, calendar, server details |
@@ -19,9 +19,9 @@ It works with:
 
 Everything talks to your own servers over your home network. Only the optional online lists reach the internet.
 
-![The BrewDash dashboard](docs/screenshots/dashboard.png)
+![The CouchDash dashboard](docs/screenshots/dashboard.png)
 
-> BrewDash runs on rooted LG TVs with the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel). It is not available in the LG Content Store.
+> CouchDash runs on rooted LG TVs with the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel). It is not available in the LG Content Store.
 
 ## Contents
 
@@ -77,11 +77,11 @@ Every push to `main` builds a new beta and publishes it to the rolling [`beta` r
 
 1. In the Homebrew Channel open **Settings → Repositories → Add repository** (or **Add**).
 2. Enter `https://github.com/CaptechOmar/CouchDash/releases/download/beta/apps.json`.
-3. Open the new repository's app list, choose **BrewDash** and install. Later builds show up as updates.
+3. Open the new repository's app list, choose **CouchDash** and install. Later builds show up as updates.
 
 Beta versions look like `0.2.<build number>`; the number rises with every build. Stable releases are published from version tags (`v*`).
 
-BrewDash needs webOS 4 or later.
+CouchDash needs webOS 4 or later.
 
 ### On a computer (Linux and Windows)
 
@@ -95,7 +95,7 @@ The desktop app opens in a resizable window. Keyboard, mouse and game controller
 
 ## First start: connecting your services
 
-On first start BrewDash opens **Settings**. Each service has its own row with its connection state.
+On first start CouchDash opens **Settings**. Each service has its own row with its connection state.
 
 The quickest way to fill everything in is with your phone:
 
@@ -112,7 +112,7 @@ You can also edit every field on the TV: choose a service and use the on-screen 
 | Field | What to enter |
 | --- | --- |
 | **Enabled** | Turn the service on or off without losing its settings. |
-| **IP address or hostname** | The address of the computer running the service, for example `192.168.1.20` or `nas.local`. Not `localhost` or `127.0.0.1`: those mean the TV itself. You can also paste a full address such as `http://192.168.1.20:8989/sonarr`; BrewDash splits it up. |
+| **IP address or hostname** | The address of the computer running the service, for example `192.168.1.20` or `nas.local`. Not `localhost` or `127.0.0.1`: those mean the TV itself. You can also paste a full address such as `http://192.168.1.20:8989/sonarr`; CouchDash splits it up. |
 | **Port** | The port the service listens on. Leave it empty if you reach the service through a reverse proxy on port 80 or 443. |
 | **Base URL** | The path prefix if the service is not at the root, for example `/sonarr` behind a reverse proxy. Usually empty. |
 | **HTTPS** | Turn on if the service uses `https://`. |
@@ -154,7 +154,7 @@ If Seerr's image caching is on, posters come from Seerr itself.
 2. **Password:**
    - **Pi-hole v6:** in the Pi-hole web interface open **Settings** → **Web interface / API**, create an **app password** and use it here.
    - **Pi-hole v5:** open **Settings** → **API** → **Show API token** and use the token.
-3. **Test:** press **Save and test**. BrewDash detects v5 or v6 by itself.
+3. **Test:** press **Save and test**. CouchDash detects v5 or v6 by itself.
 
 ### AdGuard Home
 
@@ -223,7 +223,7 @@ Press **Back** or **Left** at the left edge of any section to open the side menu
 
 ![The dashboard](docs/screenshots/dashboard.png)
 
-BrewDash opens on the dashboard, a column of cards. **Up** and **Down** move between cards, **Left** and **Right** move inside a card, and **OK** opens what is focused. Cards for services you have not set up do not appear; instead a card at the bottom offers to set them up (**OK** goes to Settings).
+CouchDash opens on the dashboard, a column of cards. **Up** and **Down** move between cards, **Left** and **Right** move inside a card, and **OK** opens what is focused. Cards for services you have not set up do not appear; instead a card at the bottom offers to set them up (**OK** goes to Settings).
 
 Each card's header is one line: where the data comes from, then what the card shows ("From Seerr • Trending movies this week"). Under each poster is the title (up to two lines) and the year with the age rating, for example "2024 · 12A".
 
@@ -365,7 +365,7 @@ The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or *
 
 ![My sites](docs/screenshots/sites.png)
 
-Your own pages on the local network, such as a router page, a NAS or a custom dashboard (up to 24). **OK** opens a site; BrewDash keeps running behind it. **Hold OK** on a site offers **Open**, **Edit**, **Move up**, **Move down** and **Remove**. **Add a site** at the end asks for a name and an address. Sites can also be added on the phone page.
+Your own pages on the local network, such as a router page, a NAS or a custom dashboard (up to 24). **OK** opens a site; CouchDash keeps running behind it. **Hold OK** on a site offers **Open**, **Edit**, **Move up**, **Move down** and **Remove**. **Add a site** at the end asks for a name and an address. Sites can also be added on the phone page.
 
 Only addresses on your local network are accepted: private IP addresses (`10.x`, `172.16–31.x`, `192.168.x`), and local names such as `nas.local`, `router.lan` or a name without dots. Public addresses are refused.
 
@@ -375,13 +375,13 @@ Only addresses on your local network are accepted: private IP addresses (`10.x`,
 BREWDASH_TV_SSH=<ssh-host> sh tools/install-site-apps.sh
 ```
 
-The script reads the site list from BrewDash's settings on the TV, builds one app per site (`app.brewdash.site.<name>`, made by `tools/site-apps.mjs`) and installs them. From then on BrewDash opens a site through its app, and falls back to the browser for sites without one. Run it again after adding or renaming sites. To build the apps without a TV, run `node tools/site-apps.mjs sites.json`, where `sites.json` is a list such as `[{"name": "NAS", "url": "http://nas.local:5000"}]`.
+The script reads the site list from CouchDash's settings on the TV, builds one app per site (`app.brewdash.site.<name>`, made by `tools/site-apps.mjs`) and installs them. From then on CouchDash opens a site through its app, and falls back to the browser for sites without one. Run it again after adding or renaming sites. To build the apps without a TV, run `node tools/site-apps.mjs sites.json`, where `sites.json` is a list such as `[{"name": "NAS", "url": "http://nas.local:5000"}]`.
 
 ### Settings
 
 ![Settings](docs/screenshots/settings.png)
 
-The left side lists each service with its address, connection state and version, then **Online lists**, **Set up with your phone** and **About BrewDash** (**Right** from the phone button). The right side shows free space on each root folder Radarr and Sonarr store media in (each folder once; when the server does not report a folder's size, the size of the drive it is on), above **Server health**: the problems Radarr and Sonarr report, each up to two lines. When there are more than fit, the last line says how many more. While the phone page is open, the right side shows its QR code instead.
+The left side lists each service with its address, connection state and version, then **Online lists**, **Set up with your phone** and **About CouchDash** (**Right** from the phone button). The right side shows free space on each root folder Radarr and Sonarr store media in (each folder once; when the server does not report a folder's size, the size of the drive it is on), above **Server health**: the problems Radarr and Sonarr report, each up to two lines. When there are more than fit, the last line says how many more. While the phone page is open, the right side shows its QR code instead.
 
 **A service.** **OK** on a service opens its fields (see [The fields](#the-fields)). **OK** on a field edits it with the keyboard or toggles it; **hold OK** on the API key or proxy password clears it. **Save and test** saves and shows the result.
 
@@ -391,9 +391,9 @@ The left side lists each service with its address, connection state and version,
 
 ![Online lists settings](docs/screenshots/online-lists.png)
 
-**About BrewDash.** The version and licence, the TMDB notice and logo, and credits for the other data sources and open-source parts. **Back** closes it.
+**About CouchDash.** The version and licence, the TMDB notice and logo, and credits for the other data sources and open-source parts. **Back** closes it.
 
-![About BrewDash](docs/screenshots/about.png)
+![About CouchDash](docs/screenshots/about.png)
 
 ## Online lists
 
@@ -432,15 +432,15 @@ Other tips:
 
 ## Privacy and security
 
-- BrewDash only talks to the addresses you enter, plus the online lists you turn on.
+- CouchDash only talks to the addresses you enter, plus the online lists you turn on.
 - API keys and passwords are stored on the TV in a file only the app can read, shown masked, and never sent back to the phone page.
 - The phone page uses a random one-time key, listens only on your local network, and closes after 15 idle minutes.
-- BrewDash never follows redirects with your API key, so a key cannot be sent to another address by mistake.
+- CouchDash never follows redirects with your API key, so a key cannot be sent to another address by mistake.
 - Online lists send a generic app name, never anything about you.
 
 ## Building from source
 
-BrewDash is written in Rust with SDL2 and OpenGL ES 2.
+CouchDash is written in Rust with SDL2 and OpenGL ES 2.
 
 ### Desktop preview
 
@@ -450,7 +450,7 @@ On Linux (or WSL on Windows) with Rust and SDL2 development files (`libsdl2-dev`
 cargo run
 ```
 
-To try every screen without servers, start the mock servers and point BrewDash at the settings file they write:
+To try every screen without servers, start the mock servers and point CouchDash at the settings file they write:
 
 ```sh
 node tools/mock-server.mjs
@@ -523,17 +523,17 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. The TMD
 - [AniList](https://anilist.co): trending and this season's anime.
 - [Trakt](https://trakt.tv): the most anticipated movies and series.
 
-The app shows the same credits, with the TMDB logo, under **Settings** → **About BrewDash**.
+The app shows the same credits, with the TMDB logo, under **Settings** → **About CouchDash**.
 
 ## License
 
-BrewDash is licensed under the [Apache License 2.0](LICENSE).
+CouchDash is licensed under the [Apache License 2.0](LICENSE).
 
-You may use, change and share it, including in your own projects, as long as you keep the [NOTICE](NOTICE) file and credit the BrewDash project. See `NOTICE` for the third-party parts:
+You may use, change and share it, including in your own projects, as long as you keep the [NOTICE](NOTICE) file and credit the CouchDash project. See `NOTICE` for the third-party parts:
 
 - Build scripts and webOS integration adapted from [Luma](https://github.com/ecklf/lg-luma) (MIT).
 - [Inter](https://rsms.me/inter/) font (SIL Open Font License 1.1).
 - [Ionicons](https://ionic.io/ionicons) (MIT).
 - The TMDB logo, which is TMDB's trademark and not covered by this license.
 
-BrewDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, AdGuard Home, MySpeed, dashdot, qBittorrent, TMDB, Trakt, TVmaze, AniList or LG.
+CouchDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, AdGuard Home, MySpeed, dashdot, qBittorrent, TMDB, Trakt, TVmaze, AniList or LG.

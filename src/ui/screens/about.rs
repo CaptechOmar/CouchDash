@@ -1,4 +1,4 @@
-//! About BrewDash: version, licence, and credits for the online data sources (TMDB requires its
+//! About CouchDash: version, licence, and credits for the online data sources (TMDB requires its
 //! logo and notice in an About section).
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{Action, Ctx, Key, Screen, theme::*, widgets};
@@ -43,7 +43,7 @@ impl Screen for About {
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         let x = content().x;
         let w = content().w;
-        widgets::heading(r, x, TOP, "About BrewDash");
+        widgets::heading(r, x, TOP, "About CouchDash");
 
         // The app's own mark comes first and is larger than any third-party logo.
         let top = 190.;
@@ -127,7 +127,7 @@ impl Screen for About {
             r,
             x,
             1080. - 70.,
-            "BrewDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG. Back closes this page.",
+            "CouchDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, TMDB, Trakt, TVmaze, AniList or LG. Back closes this page.",
             SMALL,
             Weight::Regular,
             FAINT,

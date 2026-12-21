@@ -101,7 +101,7 @@ impl Client {
             .max_redirects(0)
             .proxy(None)
             // A generic name only: public APIs ask clients to identify the app, not the user.
-            .user_agent(concat!("BrewDash/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("CouchDash/", env!("CARGO_PKG_VERSION")))
             .build()
             .new_agent();
         Self { agent }

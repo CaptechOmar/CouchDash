@@ -81,7 +81,7 @@ impl Storage {
     pub fn load(&self) -> Settings {
         match std::fs::read(&self.path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!("BrewDash: ignoring unreadable settings: {error}");
+                eprintln!("CouchDash: ignoring unreadable settings: {error}");
                 Settings::default()
             }),
             Err(_) => Settings::default(),

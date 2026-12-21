@@ -62,7 +62,7 @@ fn parse_options(argv: impl IntoIterator<Item = String>) -> Result<Options, Stri
         serde_json::from_str::<serde_json::Value>(first).is_ok_and(|v| v.is_object())
     }) {
         let launch = args.next().unwrap_or_default();
-        eprintln!("BrewDash: launch parameters {launch}");
+        eprintln!("CouchDash: launch parameters {launch}");
     }
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -85,12 +85,12 @@ fn parse_options(argv: impl IntoIterator<Item = String>) -> Result<Options, Stri
             }
             "--help" | "-h" => {
                 println!(
-                    "BrewDash\n\n  --assets PATH      Asset directory\n  --frames N         Exit after N frames\n  --keys a,b,c       Press keys first (up,down,left,right,ok,back,menu,play)\n  --screenshot PATH  Save the last frame as PNG\n\nF11 switches between fullscreen and a window; Ctrl+V pastes.\n\nGame controllers work too: D-pad or left stick moves, A is OK (hold for options), B is back, X is play/pause, Y or Start opens options, shoulder buttons page.\n\nBREWDASH_SETTINGS overrides the settings file path."
+                    "CouchDash\n\n  --assets PATH      Asset directory\n  --frames N         Exit after N frames\n  --keys a,b,c       Press keys first (up,down,left,right,ok,back,menu,play)\n  --screenshot PATH  Save the last frame as PNG\n\nF11 switches between fullscreen and a window; Ctrl+V pastes.\n\nGame controllers work too: D-pad or left stick moves, A is OK (hold for options), B is back, X is play/pause, Y or Start opens options, shoulder buttons page.\n\nBREWDASH_SETTINGS overrides the settings file path."
                 );
                 std::process::exit(0);
             }
             // Unknown arguments are reported, not fatal: the TV may add its own.
-            other => eprintln!("BrewDash: ignoring argument {other}"),
+            other => eprintln!("CouchDash: ignoring argument {other}"),
         }
     }
     Ok(options)
@@ -228,7 +228,7 @@ fn log_to_file(settings: &std::path::Path) {
         libc::close(fd);
     }
     eprintln!(
-        "BrewDash {} starting; log {}",
+        "CouchDash {} starting; log {}",
         env!("CARGO_PKG_VERSION"),
         path.display()
     );
@@ -289,7 +289,7 @@ fn run() -> Result<(), String> {
     #[cfg(all(feature = "webos", target_os = "linux"))]
     log_to_file(storage.path());
     let settings = storage.load();
-    eprintln!("BrewDash: settings {}", storage.path().display());
+    eprintln!("CouchDash: settings {}", storage.path().display());
     let assets = assets_dir(options.assets.clone());
 
     // Windows has no GLES driver of its own: use the ANGLE libraries shipped beside the exe.
@@ -309,6 +309,20 @@ fn run() -> Result<(), String> {
     // Borderless fullscreen everywhere; on a computer F11 switches to a normal window.
     builder.fullscreen_desktop().resizable();
     let mut window = builder.build().map_err(|e| e.to_string())?;
+    // The window and task bar icon on a computer (the TV uses the package's icon).
+    if !webos && let Ok(image) = image::open(assets.join("icons").join("app-icon-256.png")) {
+        let mut rgba = image.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        if let Ok(icon) = sdl2::surface::Surface::from_data(
+            &mut rgba,
+            w,
+            h,
+            w * 4,
+            sdl2::pixels::PixelFormatEnum::ABGR8888,
+        ) {
+            window.set_icon(icon);
+        }
+    }
     let _context = window.gl_create_context()?;
     gl::load_with(|name| video.gl_get_proc_address(name) as *const _);
     let _ = video.gl_set_swap_interval(1);
@@ -541,7 +555,7 @@ fn run() -> Result<(), String> {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("BrewDash: {error}");
+        eprintln!("CouchDash: {error}");
         std::process::exit(1);
     }
 }
