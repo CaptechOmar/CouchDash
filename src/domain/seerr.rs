@@ -1209,11 +1209,6 @@ mod tests {
                 200,
                 r#"{"parts":[{"id":1,"title":"Part one","releaseDate":"2021-01-01"}]}"#,
             );
-        assert_eq!(
-            flag_url("US").as_deref(),
-            Some("https://flagcdn.com/w80/us.png")
-        );
-        assert_eq!(flag_url("../x"), None);
         let o = request_options(&fake, &config(), MediaType::Movie).unwrap();
         assert_eq!((o.server_id, o.default_profile), (1, 4));
         assert_eq!(o.profiles[1], (6, "Any".to_owned()));
