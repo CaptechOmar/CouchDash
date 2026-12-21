@@ -386,6 +386,8 @@ pub struct Settings {
     pub graph_style: GraphStyle,
     /// Docked or floating side menu.
     pub sidebar_style: SidebarStyle,
+    /// TV only: ask for a 3840×2160 picture instead of 1920×1080 (applies on the next start).
+    pub sharp_tv: bool,
     /// How far back the MySpeed page looks.
     pub myspeed_range: SpeedRange,
 }
@@ -412,6 +414,7 @@ impl std::fmt::Debug for Settings {
             .field("dashboard_hidden", &self.dashboard_hidden)
             .field("graph_style", &self.graph_style)
             .field("sidebar_style", &self.sidebar_style)
+            .field("sharp_tv", &self.sharp_tv)
             .field("myspeed_range", &self.myspeed_range)
             .finish()
     }
