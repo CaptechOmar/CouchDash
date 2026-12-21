@@ -99,6 +99,9 @@ jobs:
           toolchain: 1.93.0
           cache: true
       - name: Build (SDL2 is compiled in)
+        env:
+          # SDL2's own CMake files predate CMake 4.
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
         run: cargo build --release --locked --features bundled
       - name: Fetch ANGLE (OpenGL ES for Windows)
         shell: bash

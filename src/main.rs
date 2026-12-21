@@ -533,8 +533,10 @@ mod tests {
 
     #[test]
     fn the_stick_has_a_dead_zone_and_picks_the_stronger_axis() {
-        let mut pad = Pad::default();
-        pad.stick = (9000, -5000);
+        let mut pad = Pad {
+            stick: (9000, -5000),
+            ..Pad::default()
+        };
         assert_eq!(pad.direction(), None);
         pad.stick = (20000, -30000);
         assert_eq!(pad.direction(), Some(Key::Up));
