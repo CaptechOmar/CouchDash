@@ -12,6 +12,8 @@ default-run = "brewdash"
 default = []
 # TV build: SDL-webOS surface, hints and storage paths.
 webos = ["dep:libc"]
+# Windows build: compile SDL2 from source and link it in, so the zip has no SDL2.dll.
+bundled = ["sdl2/bundled", "sdl2/static-link"]
 
 [dependencies]
 base64 = "0.22"

@@ -1,0 +1,148 @@
+name: Build CouchDash desktop
+
+# Linux (AppImage, Flatpak) and Windows builds. The TV package is built by build.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: couchdash-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  appimage:
+    name: AppImage (x86_64)
+    # The oldest runner image, so the AppImage runs on older distributions too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libsdl2-dev libgl-dev libegl1-mesa-dev libgles2-mesa-dev libfuse2
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: 1.93.0
+          cache: true
+      - name: Build
+        run: cargo build --release --locked
+      - name: Assemble the AppDir
+        run: |
+          install -Dm755 target/release/brewdash AppDir/usr/bin/brewdash
+          mkdir -p AppDir/usr/bin/assets
+          cp -r assets/fonts assets/ui-icons assets/icons assets/flags AppDir/usr/bin/assets/
+          install -Dm644 packaging/linux/tv.captechomar.couchdash.desktop AppDir/usr/share/applications/tv.captechomar.couchdash.desktop
+          install -Dm644 packaging/linux/tv.captechomar.couchdash.metainfo.xml AppDir/usr/share/metainfo/tv.captechomar.couchdash.metainfo.xml
+          install -Dm644 packaging/linux/tv.captechomar.couchdash.png AppDir/usr/share/icons/hicolor/512x512/apps/tv.captechomar.couchdash.png
+      - name: Build the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          ARCH: x86_64
+          LINUXDEPLOY_OUTPUT_VERSION: ${{ github.run_number }}
+        run: |
+          curl -fsSL -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20250213-2/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          ./linuxdeploy --appdir AppDir \
+            -d AppDir/usr/share/applications/tv.captechomar.couchdash.desktop \
+            -i packaging/linux/tv.captechomar.couchdash.png \
+            --output appimage
+          mkdir -p out
+          mv CouchDash-*.AppImage out/CouchDash-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CouchDash-AppImage
+          path: out/*.AppImage
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak (x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate offline Cargo sources
+        run: |
+          python3 -m pip install --break-system-packages aiohttp tomlkit 2>/dev/null || python3 -m pip install aiohttp tomlkit
+          curl -fsSL -o flatpak-cargo-generator.py https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
+          python3 flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: CouchDash-x86_64.flatpak
+          manifest-path: packaging/flatpak/tv.captechomar.couchdash.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CouchDash-Flatpak
+          path: CouchDash-x86_64.flatpak
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: 1.93.0
+          cache: true
+      - name: Build (SDL2 is compiled in)
+        run: cargo build --release --locked --features bundled
+      - name: Fetch ANGLE (OpenGL ES for Windows)
+        shell: bash
+        run: |
+          # ANGLE (BSD-3-Clause) is what Electron ships; only its three DLLs are used.
+          ver=v33.2.1
+          curl -fsSL -o electron.zip "https://github.com/electron/electron/releases/download/$ver/electron-$ver-win32-x64.zip"
+          mkdir angle
+          7z e electron.zip -oangle libEGL.dll libGLESv2.dll d3dcompiler_47.dll LICENSES.chromium.html
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p CouchDash/assets
+          cp target/release/brewdash.exe CouchDash/CouchDash.exe
+          cp -r assets/fonts assets/ui-icons assets/icons assets/flags CouchDash/assets/
+          cp angle/libEGL.dll angle/libGLESv2.dll angle/d3dcompiler_47.dll CouchDash/
+          cp LICENSE NOTICE CouchDash/
+          cp angle/LICENSES.chromium.html CouchDash/ANGLE-LICENSES.html
+          mkdir out
+          7z a out/CouchDash-windows-x64.zip CouchDash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CouchDash-Windows
+          path: out/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish desktop beta
+    needs: [appimage, flatpak, windows]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Replace the desktop-beta release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          gh release delete desktop-beta --cleanup-tag --yes || true
+          gh release create desktop-beta dist/* \
+            --prerelease --target "${{ github.sha }}" \
+            --title "CouchDash desktop beta ${{ github.run_number }}" \
+            --notes "Rolling desktop builds of the latest main (${{ github.sha }}): an AppImage and a Flatpak bundle for Linux and a zip for Windows. The TV package is on the beta release."

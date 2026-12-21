@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! App shell: opens a fullscreen GLES2 surface, loads settings and assets, and runs the
 //! event loop.
 use brewdash::{
@@ -6,7 +7,13 @@ use brewdash::{
     graphics::{renderer::Renderer, text::Fonts},
     ui::{Key, app::App, format, theme, widgets::Icons},
 };
-use sdl2::{event::Event, keyboard::Keycode, mouse::MouseButton, video::GLProfile};
+use sdl2::{
+    controller::{Axis, Button, GameController},
+    event::Event,
+    keyboard::Keycode,
+    mouse::MouseButton,
+    video::GLProfile,
+};
 use std::{
     path::PathBuf,
     sync::Arc,
@@ -78,7 +85,7 @@ fn parse_options(argv: impl IntoIterator<Item = String>) -> Result<Options, Stri
             }
             "--help" | "-h" => {
                 println!(
-                    "BrewDash\n\n  --assets PATH      Asset directory\n  --frames N         Exit after N frames\n  --keys a,b,c       Press keys first (up,down,left,right,ok,back,menu,play)\n  --screenshot PATH  Save the last frame as PNG\n\nBREWDASH_SETTINGS overrides the settings file path."
+                    "BrewDash\n\n  --assets PATH      Asset directory\n  --frames N         Exit after N frames\n  --keys a,b,c       Press keys first (up,down,left,right,ok,back,menu,play)\n  --screenshot PATH  Save the last frame as PNG\n\nGame controllers work too: D-pad or left stick moves, A is OK (hold for options), B is back, X is play/pause, Y or Start opens options, shoulder buttons page.\n\nBREWDASH_SETTINGS overrides the settings file path."
                 );
                 std::process::exit(0);
             }
@@ -105,6 +112,69 @@ fn assets_dir(explicit: Option<PathBuf>) -> PathBuf {
     .flatten()
     .find(|d| d.join("fonts").is_dir())
     .unwrap_or_else(|| PathBuf::from("assets"))
+}
+
+/// Game controller buttons that act once when pressed (A is OK and handled with the hold logic;
+/// the D-pad and left stick repeat, see [`Pad`]).
+fn pad_key(button: Button) -> Option<Key> {
+    Some(match button {
+        Button::B => Key::Back,
+        Button::Y | Button::Start => Key::Menu,
+        Button::X => Key::Play,
+        Button::LeftShoulder => Key::PageUp,
+        Button::RightShoulder => Key::PageDown,
+        _ => return None,
+    })
+}
+
+/// Direction state of a controller: the D-pad and the left stick both move focus, and holding
+/// either repeats like a held arrow key.
+#[derive(Default)]
+struct Pad {
+    dpad: [bool; 4],
+    stick: (i16, i16),
+    held: Option<Key>,
+    next: Option<Instant>,
+}
+
+impl Pad {
+    const DEADZONE: i16 = 16000;
+    const FIRST: Duration = Duration::from_millis(380);
+    const REPEAT: Duration = Duration::from_millis(120);
+
+    fn direction(&self) -> Option<Key> {
+        const KEYS: [Key; 4] = [Key::Up, Key::Down, Key::Left, Key::Right];
+        if let Some(n) = self.dpad.iter().position(|d| *d) {
+            return Some(KEYS[n]);
+        }
+        let (x, y) = self.stick;
+        if x.abs().max(y.abs()) < Self::DEADZONE {
+            return None;
+        }
+        Some(match (x.abs() > y.abs(), x > 0, y > 0) {
+            (true, true, _) => Key::Right,
+            (true, false, _) => Key::Left,
+            (false, _, true) => Key::Down,
+            (false, _, false) => Key::Up,
+        })
+    }
+
+    /// The key to press now, if any: at once when a direction starts, then repeating.
+    fn tick(&mut self, now: Instant) -> Option<Key> {
+        let dir = self.direction();
+        if dir != self.held {
+            self.held = dir;
+            self.next = dir.map(|_| now + Self::FIRST);
+            return dir;
+        }
+        match (dir, self.next) {
+            (Some(key), Some(at)) if now >= at => {
+                self.next = Some(now + Self::REPEAT);
+                Some(key)
+            }
+            _ => None,
+        }
+    }
 }
 
 fn map_key(key: Keycode, webos: bool) -> Option<Key> {
@@ -222,6 +292,9 @@ fn run() -> Result<(), String> {
     eprintln!("BrewDash: settings {}", storage.path().display());
     let assets = assets_dir(options.assets.clone());
 
+    // Windows has no GLES driver of its own: use the ANGLE libraries shipped beside the exe.
+    #[cfg(windows)]
+    sdl2::hint::set("SDL_OPENGL_ES_DRIVER", "1");
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
     let gl_attr = video.gl_attr();
@@ -268,6 +341,19 @@ fn run() -> Result<(), String> {
     let mut script = options.script.clone().into_iter();
 
     let mut _events = sdl.event_pump()?;
+    // Game controllers are optional: a TV without the subsystem simply has none.
+    let pads = sdl.game_controller().ok();
+    let mut open_pads: Vec<GameController> = Vec::new();
+    if let Some(pads) = &pads {
+        for id in 0..pads.num_joysticks().unwrap_or(0) {
+            if pads.is_game_controller(id)
+                && let Ok(pad) = pads.open(id)
+            {
+                open_pads.push(pad);
+            }
+        }
+    }
+    let mut pad = Pad::default();
     let mut frame = 0u64;
     let mut last = Instant::now();
     let mut last_input = Instant::now();
@@ -311,6 +397,50 @@ fn run() -> Result<(), String> {
                     }
                     ok_down = None;
                 }
+                Event::ControllerDeviceAdded { which, .. } => {
+                    if let Some(pads) = &pads
+                        && let Ok(opened) = pads.open(which)
+                    {
+                        open_pads.push(opened);
+                    }
+                }
+                Event::ControllerDeviceRemoved { which, .. } => {
+                    open_pads.retain(|p| p.instance_id() != which);
+                    pad = Pad::default();
+                }
+                Event::ControllerButtonDown { button, .. } => {
+                    last_input = Instant::now();
+                    match button {
+                        Button::A if ok_down.is_none() => ok_down = Some((Instant::now(), false)),
+                        Button::DPadUp => pad.dpad[0] = true,
+                        Button::DPadDown => pad.dpad[1] = true,
+                        Button::DPadLeft => pad.dpad[2] = true,
+                        Button::DPadRight => pad.dpad[3] = true,
+                        other => {
+                            if let Some(key) = pad_key(other) {
+                                app.key(key);
+                            }
+                        }
+                    }
+                }
+                Event::ControllerButtonUp { button, .. } => match button {
+                    Button::A => {
+                        if let Some((_, false)) = ok_down {
+                            app.key(Key::Ok);
+                        }
+                        ok_down = None;
+                    }
+                    Button::DPadUp => pad.dpad[0] = false,
+                    Button::DPadDown => pad.dpad[1] = false,
+                    Button::DPadLeft => pad.dpad[2] = false,
+                    Button::DPadRight => pad.dpad[3] = false,
+                    _ => {}
+                },
+                Event::ControllerAxisMotion { axis, value, .. } => match axis {
+                    Axis::LeftX => pad.stick.0 = value,
+                    Axis::LeftY => pad.stick.1 = value,
+                    _ => {}
+                },
                 Event::MouseMotion { x, y, .. } => {
                     last_input = Instant::now();
                     let (lx, ly) = logical(&window, x, y);
@@ -334,6 +464,10 @@ fn run() -> Result<(), String> {
                 _ => {}
             }
             next = sdl_events::poll(webos);
+        }
+        if let Some(key) = pad.tick(Instant::now()) {
+            last_input = Instant::now();
+            app.key(key);
         }
         if let Some((since, fired)) = &mut ok_down
             && !*fired
@@ -379,6 +513,34 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn controller_directions_fire_once_then_repeat() {
+        let mut pad = Pad::default();
+        let start = Instant::now();
+        assert_eq!(pad.tick(start), None);
+        pad.dpad[1] = true;
+        assert_eq!(pad.tick(start), Some(Key::Down));
+        assert_eq!(pad.tick(start + Duration::from_millis(100)), None);
+        assert_eq!(
+            pad.tick(start + Duration::from_millis(400)),
+            Some(Key::Down)
+        );
+        assert_eq!(pad.tick(start + Duration::from_millis(450)), None);
+        pad.dpad[1] = false;
+        assert_eq!(pad.tick(start + Duration::from_millis(600)), None);
+    }
+
+    #[test]
+    fn the_stick_has_a_dead_zone_and_picks_the_stronger_axis() {
+        let mut pad = Pad::default();
+        pad.stick = (9000, -5000);
+        assert_eq!(pad.direction(), None);
+        pad.stick = (20000, -30000);
+        assert_eq!(pad.direction(), Some(Key::Up));
+        pad.stick = (-30000, 2000);
+        assert_eq!(pad.direction(), Some(Key::Left));
+    }
 
     #[test]
     fn webos_launch_data_does_not_stop_the_app() {

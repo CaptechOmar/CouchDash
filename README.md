@@ -83,6 +83,16 @@ Beta versions look like `0.2.<build number>`; the number rises with every build.
 
 BrewDash needs webOS 4 or later.
 
+### On a computer (Linux and Windows)
+
+Every push to `main` also builds desktop versions, published on the rolling [`desktop-beta` release](../../releases/tag/desktop-beta):
+
+- **Linux AppImage:** `CouchDash-x86_64.AppImage`. Make it executable (`chmod +x`) and run it.
+- **Linux Flatpak:** `CouchDash-x86_64.flatpak`. Install it with `flatpak install --user CouchDash-x86_64.flatpak`.
+- **Windows:** `CouchDash-windows-x64.zip`. Unzip it anywhere and run `CouchDash.exe`. It carries the ANGLE libraries (OpenGL ES for Windows).
+
+The desktop app opens in a resizable window. Keyboard, mouse and game controllers work: D-pad or left stick moves, A is OK (hold for options), B goes back, X is play/pause, Y or Start opens options, and the shoulder buttons page up and down.
+
 ## First start: connecting your services
 
 On first start BrewDash opens **Settings**. Each service has its own row with its connection state.

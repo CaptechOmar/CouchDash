@@ -1,0 +1,35 @@
+# Flatpak manifest. cargo-sources.json is generated in CI by flatpak-cargo-generator from
+# Cargo.lock, so the build needs no network.
+app-id: tv.captechomar.couchdash
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: brewdash
+finish-args:
+  - --share=network
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/couchdash/cargo
+    RUSTUP_TOOLCHAIN: stable
+modules:
+  - name: couchdash
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release --locked
+      - install -Dm755 target/release/brewdash /app/bin/brewdash
+      - mkdir -p /app/bin/assets && cp -r assets/fonts assets/ui-icons assets/icons assets/flags /app/bin/assets/
+      - install -Dm644 packaging/linux/tv.captechomar.couchdash.desktop /app/share/applications/tv.captechomar.couchdash.desktop
+      - install -Dm644 packaging/linux/tv.captechomar.couchdash.metainfo.xml /app/share/metainfo/tv.captechomar.couchdash.metainfo.xml
+      - install -Dm644 packaging/linux/tv.captechomar.couchdash.png /app/share/icons/hicolor/512x512/apps/tv.captechomar.couchdash.png
+    sources:
+      - type: dir
+        path: ../..
+      - cargo-sources.json

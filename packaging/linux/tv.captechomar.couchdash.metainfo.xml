@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>tv.captechomar.couchdash</id>
+  <name>CouchDash</name>
+  <summary>A dashboard for your media server apps</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <description>
+    <p>CouchDash shows SABnzbd, Radarr, Sonarr, Seerr, AdGuard Home, MySpeed, dashdot and qBittorrent on one remote-friendly screen. It was made for LG webOS TVs and also runs on the desktop.</p>
+  </description>
+  <launchable type="desktop-id">tv.captechomar.couchdash.desktop</launchable>
+  <url type="homepage">https://github.com/CaptechOmar/CouchDash</url>
+  <provides><binary>brewdash</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.2" date="2026-12-21"/></releases>
+</component>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CouchDash
+Comment=A dashboard for SABnzbd, Radarr, Sonarr, Seerr and more
+Exec=brewdash
+Icon=tv.captechomar.couchdash
+Categories=AudioVideo;Video;Network;
+Terminal=false
