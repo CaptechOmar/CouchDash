@@ -10,9 +10,9 @@ use brewdash::{
 use sdl2::{
     controller::{Axis, Button, GameController},
     event::Event,
-    keyboard::Keycode,
+    keyboard::{Keycode, Mod},
     mouse::MouseButton,
-    video::GLProfile,
+    video::{FullscreenType, GLProfile},
 };
 use std::{
     path::PathBuf,
@@ -85,7 +85,7 @@ fn parse_options(argv: impl IntoIterator<Item = String>) -> Result<Options, Stri
             }
             "--help" | "-h" => {
                 println!(
-                    "BrewDash\n\n  --assets PATH      Asset directory\n  --frames N         Exit after N frames\n  --keys a,b,c       Press keys first (up,down,left,right,ok,back,menu,play)\n  --screenshot PATH  Save the last frame as PNG\n\nGame controllers work too: D-pad or left stick moves, A is OK (hold for options), B is back, X is play/pause, Y or Start opens options, shoulder buttons page.\n\nBREWDASH_SETTINGS overrides the settings file path."
+                    "BrewDash\n\n  --assets PATH      Asset directory\n  --frames N         Exit after N frames\n  --keys a,b,c       Press keys first (up,down,left,right,ok,back,menu,play)\n  --screenshot PATH  Save the last frame as PNG\n\nF11 switches between fullscreen and a window; Ctrl+V pastes.\n\nGame controllers work too: D-pad or left stick moves, A is OK (hold for options), B is back, X is play/pause, Y or Start opens options, shoulder buttons page.\n\nBREWDASH_SETTINGS overrides the settings file path."
                 );
                 std::process::exit(0);
             }
@@ -306,17 +306,20 @@ fn run() -> Result<(), String> {
 
     let mut builder = video.window("CouchDash", 1920, 1080);
     builder.opengl().allow_highdpi().position_centered();
-    if webos {
-        builder.fullscreen_desktop();
-    } else {
-        builder.resizable();
-    }
-    let window = builder.build().map_err(|e| e.to_string())?;
+    // Borderless fullscreen everywhere; on a computer F11 switches to a normal window.
+    builder.fullscreen_desktop().resizable();
+    let mut window = builder.build().map_err(|e| e.to_string())?;
     let _context = window.gl_create_context()?;
     gl::load_with(|name| video.gl_get_proc_address(name) as *const _);
     let _ = video.gl_set_swap_interval(1);
     // Remote keys can arrive as invalid TEXTINPUT on some TVs; text comes from key events.
-    video.text_input().stop();
+    if webos {
+        video.text_input().stop();
+    } else {
+        // On a computer typed text arrives as text input, so capitals, symbols and other
+        // layouts work. Pasting is handled on Ctrl+V.
+        video.text_input().start();
+    }
 
     let read = |name: &str| {
         std::fs::read(assets.join("fonts").join(name)).map_err(|e| format!("{name}: {e}"))
@@ -372,13 +375,46 @@ fn run() -> Result<(), String> {
         while let Some(event) = next.take() {
             match event {
                 Event::Quit { .. } => app.quit = true,
+                Event::TextInput { text, .. } if !webos => {
+                    last_input = Instant::now();
+                    for c in text.chars().filter(|c| !c.is_control()) {
+                        app.key(Key::Char(c));
+                    }
+                }
                 Event::KeyDown {
                     keycode: Some(keycode),
+                    keymod,
                     repeat,
                     ..
                 } => {
                     last_input = Instant::now();
+                    let ctrl = keymod
+                        .intersects(Mod::LCTRLMOD | Mod::RCTRLMOD | Mod::LGUIMOD | Mod::RGUIMOD);
+                    if !webos && keycode == Keycode::F11
+                        || !webos && keycode == Keycode::Return && keymod.intersects(Mod::LALTMOD)
+                    {
+                        let next = match window.fullscreen_state() {
+                            FullscreenType::Off => FullscreenType::Desktop,
+                            _ => FullscreenType::Off,
+                        };
+                        let _ = window.set_fullscreen(next);
+                        continue;
+                    }
+                    if !webos
+                        && (ctrl && keycode == Keycode::V
+                            || keymod.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD)
+                                && keycode == Keycode::Insert)
+                    {
+                        if let Ok(text) = video.clipboard().clipboard_text() {
+                            for c in text.chars().filter(|c| !c.is_control()) {
+                                app.key(Key::Char(c));
+                            }
+                        }
+                        continue;
+                    }
                     match map_key(keycode, webos) {
+                        // Typed characters come from text input on a computer.
+                        Some(Key::Char(_)) if !webos => {}
                         // OK acts on release, so holding it can open options instead.
                         Some(Key::Ok) if !repeat && ok_down.is_none() => {
                             ok_down = Some((Instant::now(), false))
