@@ -347,6 +347,7 @@ fn run() -> Result<(), String> {
     icons.alias("app", &app_icon, "app-mark");
     // The official TMDB logo for the About page (colours must not be changed: drawn untinted).
     icons.alias("tmdb", &app_icon, "tmdb");
+    icons.alias("splash", &app_icon, "splash");
 
     let mut app = App::new(
         settings,

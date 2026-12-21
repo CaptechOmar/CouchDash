@@ -17,7 +17,7 @@ use crate::core::{
     http::Transport,
 };
 use crate::domain::connection::{self, ConnState};
-use crate::graphics::renderer::{Rect, Renderer, Weight};
+use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -617,6 +617,30 @@ impl App {
                 TEXT.alpha(fade),
             );
         }
+        Self::draw_splash(r, &ctx, *time);
+    }
+
+    /// The opening screen on the TV: the icon's colour with the logo, then a quick fade.
+    fn draw_splash(r: &mut Renderer, ctx: &Ctx, time: f64) {
+        const HOLD: f64 = 1.3;
+        const FADE: f64 = 0.45;
+        if !(cfg!(feature = "webos") || std::env::var_os("COUCHDASH_SPLASH").is_some())
+            || time >= HOLD + FADE
+        {
+            return;
+        }
+        super::busy();
+        let alpha = (((HOLD + FADE - time) / FADE) as f32).clamp(0., 1.);
+        r.fill(
+            Rect::new(0., 0., 1920., 1080.),
+            Color::rgb(0x30ffba).alpha(alpha),
+        );
+        ctx.icons.draw(
+            r,
+            "splash",
+            Rect::new(660., 220., 600., 600.),
+            Color::rgb(0xffffff).alpha(alpha),
+        );
     }
 
     #[cfg(test)]
