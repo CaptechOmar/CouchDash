@@ -304,20 +304,10 @@ fn run() -> Result<(), String> {
     gl_attr.set_depth_size(0);
     gl_attr.set_stencil_size(0);
 
-    let sharp = webos && settings.sharp_tv;
-    let mut builder = if sharp {
-        video.window("CouchDash", 3840, 2160)
-    } else {
-        video.window("CouchDash", 1920, 1080)
-    };
+    let mut builder = video.window("CouchDash", 1920, 1080);
     builder.opengl().allow_highdpi().position_centered();
-    // Borderless fullscreen everywhere; on a computer F11 switches to a normal window. The TV's
-    // sharp mode asks for a 4K surface instead of the 1080p one the manifest gives.
-    if sharp {
-        eprintln!("CouchDash: asking for a 3840x2160 picture");
-    } else {
-        builder.fullscreen_desktop().resizable();
-    }
+    // Borderless fullscreen everywhere; on a computer F11 switches to a normal window.
+    builder.fullscreen_desktop().resizable();
     let mut window = builder.build().map_err(|e| e.to_string())?;
     // The window and task bar icon on a computer (the TV uses the package's icon).
     if !webos && let Ok(image) = image::open(assets.join("icons").join("app-icon-256.png")) {

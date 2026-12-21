@@ -53,8 +53,10 @@ pub fn soft_art(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
     })
 }
 
-/// The page background art: the blurred picture of `url`, easing in from the one before it, under
-/// a dark veil that keeps text readable.
+/// The page background art: the blurred picture of `url`, easing in from the one before it, mixed
+/// with the dark page colour so text stays readable. The art is drawn once, see-through, straight
+/// onto the cleared page colour, which is the same as drawing it opaque and then a veil over it,
+/// without the extra full-screen pass.
 #[derive(Default)]
 pub struct Backdrop {
     current: Option<String>,
@@ -71,12 +73,13 @@ impl Backdrop {
             self.fade = 0.;
         }
         let screen = Rect::new(0., 0., 1920., 1080.);
+        const SHOWN: f32 = 0.4;
         if let Some(t) = soft_art(ctx, self.previous.as_deref()) {
-            r.image(t, screen, 0., TEXT);
+            r.image(t, screen, 0., TEXT.alpha(SHOWN));
         }
         if let Some(t) = soft_art(ctx, self.current.as_deref()) {
             self.fade = (self.fade + 0.05).min(1.);
-            r.image(t, screen, 0., TEXT.alpha(self.fade));
+            r.image(t, screen, 0., TEXT.alpha(SHOWN * self.fade));
             if self.fade >= 1. {
                 self.previous = None;
             }
@@ -84,7 +87,6 @@ impl Backdrop {
                 crate::ui::busy();
             }
         }
-        r.rounded(screen, 0., BG.alpha(0.6));
     }
 }
 
