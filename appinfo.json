@@ -11,5 +11,6 @@
   "resolution": "1920x1080",
   "nativeLifeCycleInterfaceVersion": 2,
   "iconColor": "#370681",
-  "bgColor": "#0f1115"
+  "bgColor": "#30FFBA",
+  "splashBackground": "assets/icons/launch.png"
 }

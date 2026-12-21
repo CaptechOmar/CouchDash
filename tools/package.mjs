@@ -55,7 +55,7 @@ await fs.cp(path.join(root, 'assets'), path.join(stage, 'assets'), {
   recursive: true,
   filter: (source) => path.basename(source) !== '.DS_Store',
 });
-for (const icon of [manifest.icon, manifest.largeIcon]) await fs.access(path.join(stage, icon));
+for (const icon of [manifest.icon, manifest.largeIcon, manifest.splashBackground]) await fs.access(path.join(stage, icon));
 await fs.copyFile(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
 await fs.copyFile(path.join(root, 'NOTICE'), path.join(stage, 'NOTICE'));
 await fs.cp(path.join(root, 'licenses'), path.join(stage, 'licenses'), { recursive: true });
