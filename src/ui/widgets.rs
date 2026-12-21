@@ -462,6 +462,8 @@ pub fn empty(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, messag
 pub struct Scroll {
     pub offset: f32,
     target: f32,
+    /// How fast the view is moving, so a new target bends the motion instead of restarting it.
+    velocity: f32,
     last: Option<std::time::Instant>,
 }
 
@@ -484,26 +486,37 @@ impl Scroll {
     pub fn reset(&mut self) {
         self.offset = 0.;
         self.target = 0.;
+        self.velocity = 0.;
         self.last = None;
     }
 
-    /// Eases towards the target at the same speed whatever the frame rate.
+    /// Glides towards the target like a critically damped spring: it speeds up gently, slows
+    /// into place without overshooting, and keeps its speed when the target changes (key
+    /// repeats flow together). The exact solution, so any frame rate gives the same motion.
     pub fn step(&mut self) {
         let now = std::time::Instant::now();
         let dt = self
             .last
             .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32());
         self.last = Some(now);
-        // 0.3 per frame at 60 fps, expressed as a rate so slow frames catch up.
-        let k = 1. - (-super::step_dt(dt) * 21.4).exp();
-        self.offset += (self.target - self.offset) * k;
-        if (self.target - self.offset).abs() < 0.5 {
+        let dt = super::step_dt(dt);
+        let w = SCROLL_STIFFNESS.sqrt();
+        let e = (-w * dt).exp();
+        let x = self.offset - self.target;
+        let b = self.velocity + w * x;
+        self.offset = self.target + (x + b * dt) * e;
+        self.velocity = (self.velocity - w * b * dt) * e;
+        if (self.target - self.offset).abs() < 0.25 && (self.velocity * dt).abs() < 0.25 {
             self.offset = self.target;
+            self.velocity = 0.;
         } else {
             super::busy();
         }
     }
 }
+
+/// The spring stiffness of page scrolling (settles in about half a second).
+const SCROLL_STIFFNESS: f32 = 170.;
 
 /// Grid navigation helper: moves `index` by arrow keys in a grid of `columns`.
 pub fn grid_move(index: usize, len: usize, columns: usize, key: super::Key) -> Option<usize> {
