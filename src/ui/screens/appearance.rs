@@ -28,17 +28,13 @@ const SIDEBARS: [(SidebarStyle, &str, &str); 2] = [
     (
         SidebarStyle::Floating,
         "Floating",
-        "A rounded panel that floats, and grows when focused",
+        "A rounded panel that floats",
     ),
 ];
 
 const PICTURES: [(bool, &str, &str); 2] = [
-    (false, "Standard", "1920×1080, the smoothest on every TV"),
-    (
-        true,
-        "Sharp 4K",
-        "3840×2160 for crisper text. Restart the app to apply",
-    ),
+    (false, "Standard", "1920×1080, the smoothest"),
+    (true, "Sharp 4K", "3840×2160, crisper. Restart to apply"),
 ];
 
 pub struct Appearance {
@@ -215,6 +211,19 @@ impl Screen for Appearance {
                     PANEL_HI,
                 );
             }
+        }
+        for (i, (sharp, name, note)) in PICTURES.iter().enumerate() {
+            let rect = card(x, 2, i, w);
+            frame(
+                r,
+                rect,
+                name,
+                note,
+                *sharp == self.settings.sharp_tv,
+                self.row == 2 && self.picture == i,
+                2,
+                i,
+            );
         }
     }
 }

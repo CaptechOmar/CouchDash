@@ -176,9 +176,24 @@ pub fn paragraph(
 /// Returns the y where the body starts.
 /// The frosted-glass panel every card shares: the page's glow shows through it.
 pub fn frost(r: &mut Renderer, rect: Rect) {
-    r.rounded(rect, RADIUS, BG.alpha(0.42));
-    r.gradient(rect, RADIUS, TEXT.alpha(0.1), TEXT.alpha(0.03));
+    glass(r, rect, RADIUS, 0.42, 0.1, 0.03);
     r.border(rect, RADIUS, 2., TEXT.alpha(0.16));
+}
+
+/// A dark tint with a light gradient over it, drawn as one quad instead of two. The result is
+/// the same as drawing the tint and then the gradient, but costs the TV half the fill work.
+pub fn glass(r: &mut Renderer, rect: Rect, radius: f32, tint: f32, top: f32, bottom: f32) {
+    let merged = |light: f32| {
+        let alpha = light + tint * (1. - light);
+        let mix = |under: f32, over: f32| (over * light + under * tint * (1. - light)) / alpha;
+        Color(
+            mix(BG.0, TEXT.0),
+            mix(BG.1, TEXT.1),
+            mix(BG.2, TEXT.2),
+            alpha,
+        )
+    };
+    r.gradient(rect, radius, merged(top), merged(bottom));
 }
 
 pub fn card(
@@ -335,13 +350,12 @@ pub fn poster_with(
 /// brighter edge.
 pub fn row(r: &mut Renderer, rect: Rect, focused: bool) {
     let radius = RADIUS.min(rect.h / 2.);
-    r.rounded(rect, radius, BG.alpha(0.42));
     let (top, bottom, edge) = if focused {
         (0.2, 0.1, 0.55)
     } else {
         (0.1, 0.03, 0.16)
     };
-    r.gradient(rect, radius, TEXT.alpha(top), TEXT.alpha(bottom));
+    glass(r, rect, radius, 0.42, top, bottom);
     r.border(rect, radius, 2., TEXT.alpha(edge));
 }
 

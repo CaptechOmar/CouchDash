@@ -660,8 +660,7 @@ fn draw_rail(
     // lightly tinted panel with a faint edge.
     if floating {
         let panel = Rect::new(edge, edge, width - 2. * edge, 1080. - 2. * edge);
-        r.rounded(panel, 28., BG.alpha(0.5));
-        r.gradient(panel, 28., TEXT.alpha(0.1), TEXT.alpha(0.03));
+        widgets::glass(r, panel, 28., 0.5, 0.1, 0.03);
         r.border(panel, 28., 2., TEXT.alpha(0.16));
     } else {
         let panel = Rect::new(0., 0., width, 1080.);
