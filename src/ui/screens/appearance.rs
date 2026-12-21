@@ -1,6 +1,6 @@
 //! Appearance: how graphs are drawn, as thin bars or as continuous lines.
 use super::stats;
-use crate::core::config::{GraphStyle, Settings, SidebarStyle};
+use crate::core::config::{BackdropStyle, GraphStyle, Settings, SidebarStyle};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
 use crate::ui::{Action, Ctx, Hit, Key, Screen, theme::*, widgets, zone};
 
@@ -28,15 +28,26 @@ const SIDEBARS: [(SidebarStyle, &str, &str); 2] = [
     (
         SidebarStyle::Floating,
         "Floating",
-        "A rounded panel that floats, and grows when focused",
+        "A rounded panel that floats",
     ),
 ];
 
+const BACKDROPS: [(BackdropStyle, &str, &str); 3] = [
+    (BackdropStyle::Fade, "Blurred art", "Fades between titles"),
+    (
+        BackdropStyle::Still,
+        "Quick art",
+        "Changes at once, lighter",
+    ),
+    (BackdropStyle::Off, "Plain", "No picture, fastest"),
+];
+
 pub struct Appearance {
-    /// 0: graph style, 1: sidebar.
+    /// 0: graph style, 1: sidebar, 2: Page background.
     row: usize,
     graph: usize,
     sidebar: usize,
+    backdrop: usize,
     settings: Settings,
 }
 
@@ -52,15 +63,19 @@ impl Appearance {
                 .iter()
                 .position(|s| s.0 == settings.sidebar_style)
                 .unwrap_or(0),
+            backdrop: BACKDROPS
+                .iter()
+                .position(|s| s.0 == settings.backdrop)
+                .unwrap_or(0),
             settings: settings.clone(),
         }
     }
 
     fn column(&mut self) -> &mut usize {
-        if self.row == 0 {
-            &mut self.graph
-        } else {
-            &mut self.sidebar
+        match self.row {
+            0 => &mut self.graph,
+            1 => &mut self.sidebar,
+            _ => &mut self.backdrop,
         }
     }
 
@@ -68,22 +83,31 @@ impl Appearance {
     fn apply(&mut self) -> Action {
         if self.row == 0 {
             self.settings.graph_style = STYLES[self.graph].0;
-        } else {
+        } else if self.row == 1 {
             self.settings.sidebar_style = SIDEBARS[self.sidebar].0;
+        } else {
+            self.settings.backdrop = BACKDROPS[self.backdrop].0;
         }
         Action::SaveSettings(Box::new(self.settings.clone()))
     }
 }
 
 fn card(x: f32, row: usize, i: usize, w: f32) -> Rect {
-    Rect::new(x + i as f32 * (w + 24.), 226. + row as f32 * 380., w, 330.)
+    // The last row has three narrower cards.
+    let w = if row == 2 {
+        ((w * 2. + 24.) - 48.) / 3.
+    } else {
+        w
+    };
+    Rect::new(x + i as f32 * (w + 24.), 226. + row as f32 * 280., w, 240.)
 }
 
 impl Screen for Appearance {
     fn point(&mut self, hit: Hit, _ctx: &mut Ctx) -> bool {
         if hit.zone == zone::CONTENT {
-            self.row = (hit.index / 10).min(1);
-            *self.column() = (hit.index % 10).min(1);
+            self.row = (hit.index / 10).min(2);
+            let last = if self.row == 2 { 2 } else { 1 };
+            *self.column() = (hit.index % 10).min(last);
             return true;
         }
         false
@@ -92,9 +116,12 @@ impl Screen for Appearance {
     fn key(&mut self, key: Key, _ctx: &mut Ctx) -> Action {
         match key {
             Key::Up => self.row = self.row.saturating_sub(1),
-            Key::Down => self.row = (self.row + 1).min(1),
+            Key::Down => self.row = (self.row + 1).min(2),
             Key::Left if *self.column() > 0 => *self.column() -= 1,
-            Key::Right => *self.column() = (*self.column() + 1).min(1),
+            Key::Right => {
+                let last = if self.row == 2 { 2 } else { 1 };
+                *self.column() = (*self.column() + 1).min(last);
+            }
             Key::Back | Key::Left => return Action::Pop,
             Key::Ok => return self.apply(),
             _ => {}
@@ -115,7 +142,10 @@ impl Screen for Appearance {
             MUTED,
         );
         let w = ((content().w.min(1200.) - 24.) / 2.).floor();
-        for (row, heading) in ["Graph style", "Sidebar"].iter().enumerate() {
+        for (row, heading) in ["Graph style", "Sidebar", "Page background"]
+            .iter()
+            .enumerate()
+        {
             widgets::text(
                 r,
                 x,
@@ -140,7 +170,7 @@ impl Screen for Appearance {
                 i,
             );
             // The preview draws with the style of this card, whatever is set right now.
-            let area = Rect::new(rect.x + 30., rect.y + 130., rect.w - 60., 170.);
+            let area = Rect::new(rect.x + 30., rect.y + 126., rect.w - 60., 90.);
             let before = graph_smooth();
             set_graph_smooth(*style == GraphStyle::Smooth);
             stats::area_chart(r, area, &SAMPLE, Some(1.), DASH_CPU);
@@ -162,7 +192,7 @@ impl Screen for Appearance {
                 i,
             );
             // A tiny screen with the menu on its left.
-            let screen = Rect::new(rect.x + 30., rect.y + 130., rect.w - 60., 170.);
+            let screen = Rect::new(rect.x + 30., rect.y + 126., rect.w - 60., 90.);
             r.rounded(screen, 12., BG);
             let panel = if *style == SidebarStyle::Floating {
                 Rect::new(screen.x + 8., screen.y + 8., 34., screen.h - 16.)
@@ -175,9 +205,9 @@ impl Screen for Appearance {
                 0.
             };
             r.rounded(panel, radius, RAIL.mix(TEXT, 0.12));
-            for n in 0..5 {
+            for n in 0..3 {
                 r.rounded(
-                    Rect::new(panel.x + 9., panel.y + 14. + n as f32 * 28., 16., 16.),
+                    Rect::new(panel.x + 9., panel.y + 12. + n as f32 * 24., 16., 16.),
                     5.,
                     if n == 1 { ACCENT } else { MUTED },
                 );
@@ -188,20 +218,33 @@ impl Screen for Appearance {
                 screen.w - 76.,
                 screen.h - 28.,
             );
-            r.rounded(Rect::new(body.x, body.y, body.w, 56.), 8., PANEL_HI);
+            r.rounded(Rect::new(body.x, body.y, body.w, 28.), 8., PANEL_HI);
             let half = (body.w - 10.) / 2.;
             for k in 0..2 {
                 r.rounded(
                     Rect::new(
                         body.x + k as f32 * (half + 10.),
-                        body.y + 68.,
+                        body.y + 38.,
                         half,
-                        body.h - 68.,
+                        body.h - 38.,
                     ),
                     8.,
                     PANEL_HI,
                 );
             }
+        }
+        for (i, (style, name, note)) in BACKDROPS.iter().enumerate() {
+            let rect = card(x, 2, i, w);
+            frame(
+                r,
+                rect,
+                name,
+                note,
+                *style == self.settings.backdrop,
+                self.row == 2 && self.backdrop == i,
+                2,
+                i,
+            );
         }
     }
 }
@@ -275,6 +318,9 @@ mod tests {
         settings.sidebar_style = SidebarStyle::Floating;
         let screen = Appearance::new(&settings);
         assert_eq!((screen.graph, screen.sidebar), (1, 1));
+        assert_eq!(screen.backdrop, 0);
+        settings.backdrop = BackdropStyle::Off;
+        assert_eq!(Appearance::new(&settings).backdrop, 2);
     }
 
     #[test]

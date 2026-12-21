@@ -354,6 +354,9 @@ impl Renderer {
         radius: f32,
         border: f32,
     ) {
+        if self.off_view(p) {
+            return;
+        }
         self.bind(texture);
         let (hw, hh) = (p.w / 2., p.h / 2.);
         let corners = [
@@ -376,6 +379,24 @@ impl Renderer {
                 x, y, u, v, c.0, c.1, c.2, c.3, lx, ly, hw, hh, radius, border, 0.,
             ]);
         }
+    }
+
+    /// True when a quad (physical pixels) lies wholly outside the screen or the active clip, so it
+    /// can be skipped: scrolling pages carry many cards that are out of view.
+    fn off_view(&self, p: Rect) -> bool {
+        let mut view = Rect::new(0., 0., self.width as f32, self.height as f32);
+        if let Some(clip) = self.clips.last() {
+            let c = self.phys(*clip);
+            let x = view.x.max(c.x);
+            let y = view.y.max(c.y);
+            view = Rect::new(
+                x,
+                y,
+                (view.right().min(c.right()) - x).max(0.),
+                (view.bottom().min(c.bottom()) - y).max(0.),
+            );
+        }
+        p.right() <= view.x || p.x >= view.right() || p.bottom() <= view.y || p.y >= view.bottom()
     }
 
     fn phys(&self, r: Rect) -> Rect {
@@ -708,6 +729,9 @@ impl Renderer {
     }
 
     fn quad_text(&mut self, atlas: u32, p: Rect, uv: Rect, color: Color) {
+        if self.off_view(p) {
+            return;
+        }
         self.bind(atlas);
         let corners = [
             (p.x, p.y, uv.x, uv.y),

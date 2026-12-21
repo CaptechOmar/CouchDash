@@ -300,6 +300,19 @@ pub enum GraphStyle {
     Smooth,
 }
 
+/// The blurred art behind the pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackdropStyle {
+    /// The art fades from one title to the next.
+    #[default]
+    Fade,
+    /// The art changes at once: one picture drawn, never two.
+    Still,
+    /// No picture, just the page colour.
+    Off,
+}
+
 /// How the side menu looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -386,6 +399,8 @@ pub struct Settings {
     pub graph_style: GraphStyle,
     /// Docked or floating side menu.
     pub sidebar_style: SidebarStyle,
+    /// The blurred art behind the pages.
+    pub backdrop: BackdropStyle,
     /// How far back the MySpeed page looks.
     pub myspeed_range: SpeedRange,
 }
@@ -412,6 +427,7 @@ impl std::fmt::Debug for Settings {
             .field("dashboard_hidden", &self.dashboard_hidden)
             .field("graph_style", &self.graph_style)
             .field("sidebar_style", &self.sidebar_style)
+            .field("backdrop", &self.backdrop)
             .field("myspeed_range", &self.myspeed_range)
             .finish()
     }

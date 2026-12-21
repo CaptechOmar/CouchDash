@@ -66,18 +66,32 @@ pub struct Backdrop {
 
 impl Backdrop {
     pub fn paint(&mut self, r: &mut Renderer, ctx: &mut Ctx, url: Option<&str>) {
+        use crate::core::config::BackdropStyle;
+        let style = ctx.settings.backdrop;
+        if style == BackdropStyle::Off {
+            return;
+        }
         let url = url.map(str::to_owned);
         if url != self.current {
             self.previous = self.current.take();
             self.current = url;
-            self.fade = 0.;
+            self.fade = if style == BackdropStyle::Still {
+                1.
+            } else {
+                0.
+            };
         }
         let screen = Rect::new(0., 0., 1920., 1080.);
         const SHOWN: f32 = 0.4;
+        let now = soft_art(ctx, self.current.as_deref());
+        // Without fading, the old picture stays only until the new one has loaded.
+        if style == BackdropStyle::Still && now.is_some() {
+            self.previous = None;
+        }
         if let Some(t) = soft_art(ctx, self.previous.as_deref()) {
             r.image(t, screen, 0., TEXT.alpha(SHOWN));
         }
-        if let Some(t) = soft_art(ctx, self.current.as_deref()) {
+        if let Some(t) = now {
             self.fade = (self.fade + 0.05).min(1.);
             r.image(t, screen, 0., TEXT.alpha(SHOWN * self.fade));
             if self.fade >= 1. {
