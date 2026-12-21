@@ -17,7 +17,7 @@ use crate::core::{
     http::Transport,
 };
 use crate::domain::connection::{self, ConnState};
-use crate::graphics::renderer::{Rect, Renderer, Weight};
+use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +151,8 @@ pub struct App {
     exit_armed: f64,
     /// The dashboard's blurred art, kept as the glow behind the other pages.
     ambient: super::screens::common::Backdrop,
+    /// Frame timing for the optional counter.
+    meter: FrameMeter,
     pub quit: bool,
 }
 
@@ -181,6 +183,7 @@ impl App {
             rail_open: None,
             exit_armed: f64::NEG_INFINITY,
             ambient: Default::default(),
+            meter: FrameMeter::default(),
             quit: false,
         };
         for kind in ServiceKind::ALL {
@@ -526,6 +529,7 @@ impl App {
             rail_pos,
             rail_open,
             ambient,
+            meter,
             ..
         } = self;
         let mut ctx = Ctx {
@@ -616,6 +620,10 @@ impl App {
                 Weight::Semibold,
                 TEXT.alpha(fade),
             );
+        }
+        meter.tick();
+        if settings.show_fps {
+            meter.draw(r);
         }
     }
 
@@ -834,5 +842,66 @@ mod tests {
                 app.apply(Action::Go(section));
             }
         }
+    }
+}
+
+/// Counts how fast frames are drawn while the screen is moving, for the "Frame rate" option.
+#[derive(Default)]
+struct FrameMeter {
+    last: Option<std::time::Instant>,
+    since: Option<std::time::Instant>,
+    frames: u32,
+    worst: f32,
+    text: String,
+}
+
+impl FrameMeter {
+    fn tick(&mut self) {
+        let now = std::time::Instant::now();
+        let gap = self
+            .last
+            .map_or(f32::MAX, |t| now.duration_since(t).as_secs_f32());
+        self.last = Some(now);
+        // The app sleeps when nothing moves, so a long gap is rest, not a slow frame.
+        if gap > 0.25 {
+            self.since = Some(now);
+            self.frames = 0;
+            self.worst = 0.;
+            return;
+        }
+        let since = *self.since.get_or_insert(now);
+        self.frames += 1;
+        self.worst = self.worst.max(gap);
+        let elapsed = now.duration_since(since).as_secs_f32();
+        if elapsed >= 0.5 {
+            self.text = format!(
+                "{:.0} fps   worst {:.0} ms",
+                self.frames as f32 / elapsed,
+                self.worst * 1000.
+            );
+            self.since = Some(now);
+            self.frames = 0;
+            self.worst = 0.;
+        }
+    }
+
+    fn draw(&self, r: &mut Renderer) {
+        let text = if self.text.is_empty() {
+            "Frame rate shows while the screen moves"
+        } else {
+            &self.text
+        };
+        let w = r.measure(text, SMALL, Weight::Semibold) + 36.;
+        let pill = Rect::new(1920. - w - 24., 20., w, 48.);
+        r.rounded(pill, 24., Color::rgb(0x000000).alpha(0.7));
+        widgets::text(
+            r,
+            pill.x + 18.,
+            pill.y + 10.,
+            text,
+            SMALL,
+            Weight::Semibold,
+            TEXT,
+        );
     }
 }

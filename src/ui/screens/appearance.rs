@@ -42,12 +42,18 @@ const BACKDROPS: [(BackdropStyle, &str, &str); 3] = [
     (BackdropStyle::Off, "Plain", "No picture, fastest"),
 ];
 
+const FPS: [(bool, &str, &str); 2] = [
+    (false, "Hidden", "Nothing on screen"),
+    (true, "Shown", "A counter in the top corner"),
+];
+
 pub struct Appearance {
-    /// 0: graph style, 1: sidebar, 2: Page background.
+    /// 0: graph style, 1: sidebar, 2: page background, 3: frame rate.
     row: usize,
     graph: usize,
     sidebar: usize,
     backdrop: usize,
+    fps: usize,
     settings: Settings,
 }
 
@@ -67,6 +73,7 @@ impl Appearance {
                 .iter()
                 .position(|s| s.0 == settings.backdrop)
                 .unwrap_or(0),
+            fps: usize::from(settings.show_fps),
             settings: settings.clone(),
         }
     }
@@ -75,7 +82,8 @@ impl Appearance {
         match self.row {
             0 => &mut self.graph,
             1 => &mut self.sidebar,
-            _ => &mut self.backdrop,
+            2 => &mut self.backdrop,
+            _ => &mut self.fps,
         }
     }
 
@@ -85,27 +93,30 @@ impl Appearance {
             self.settings.graph_style = STYLES[self.graph].0;
         } else if self.row == 1 {
             self.settings.sidebar_style = SIDEBARS[self.sidebar].0;
-        } else {
+        } else if self.row == 2 {
             self.settings.backdrop = BACKDROPS[self.backdrop].0;
+        } else {
+            self.settings.show_fps = FPS[self.fps].0;
         }
         Action::SaveSettings(Box::new(self.settings.clone()))
     }
 }
 
 fn card(x: f32, row: usize, i: usize, w: f32) -> Rect {
-    // The last row has three narrower cards.
+    // The page background row has three narrower cards; the frame rate row is short.
     let w = if row == 2 {
         ((w * 2. + 24.) - 48.) / 3.
     } else {
         w
     };
-    Rect::new(x + i as f32 * (w + 24.), 226. + row as f32 * 280., w, 240.)
+    let h = if row == 3 { 100. } else { 200. };
+    Rect::new(x + i as f32 * (w + 24.), 226. + row as f32 * 240., w, h)
 }
 
 impl Screen for Appearance {
     fn point(&mut self, hit: Hit, _ctx: &mut Ctx) -> bool {
         if hit.zone == zone::CONTENT {
-            self.row = (hit.index / 10).min(2);
+            self.row = (hit.index / 10).min(3);
             let last = if self.row == 2 { 2 } else { 1 };
             *self.column() = (hit.index % 10).min(last);
             return true;
@@ -116,7 +127,7 @@ impl Screen for Appearance {
     fn key(&mut self, key: Key, _ctx: &mut Ctx) -> Action {
         match key {
             Key::Up => self.row = self.row.saturating_sub(1),
-            Key::Down => self.row = (self.row + 1).min(2),
+            Key::Down => self.row = (self.row + 1).min(3),
             Key::Left if *self.column() > 0 => *self.column() -= 1,
             Key::Right => {
                 let last = if self.row == 2 { 2 } else { 1 };
@@ -142,7 +153,7 @@ impl Screen for Appearance {
             MUTED,
         );
         let w = ((content().w.min(1200.) - 24.) / 2.).floor();
-        for (row, heading) in ["Graph style", "Sidebar", "Page background"]
+        for (row, heading) in ["Graph style", "Sidebar", "Page background", "Frame rate"]
             .iter()
             .enumerate()
         {
@@ -170,7 +181,7 @@ impl Screen for Appearance {
                 i,
             );
             // The preview draws with the style of this card, whatever is set right now.
-            let area = Rect::new(rect.x + 30., rect.y + 126., rect.w - 60., 90.);
+            let area = Rect::new(rect.x + 30., rect.y + 104., rect.w - 60., 80.);
             let before = graph_smooth();
             set_graph_smooth(*style == GraphStyle::Smooth);
             stats::area_chart(r, area, &SAMPLE, Some(1.), DASH_CPU);
@@ -192,7 +203,7 @@ impl Screen for Appearance {
                 i,
             );
             // A tiny screen with the menu on its left.
-            let screen = Rect::new(rect.x + 30., rect.y + 126., rect.w - 60., 90.);
+            let screen = Rect::new(rect.x + 30., rect.y + 104., rect.w - 60., 80.);
             r.rounded(screen, 12., BG);
             let panel = if *style == SidebarStyle::Floating {
                 Rect::new(screen.x + 8., screen.y + 8., 34., screen.h - 16.)
@@ -243,6 +254,19 @@ impl Screen for Appearance {
                 *style == self.settings.backdrop,
                 self.row == 2 && self.backdrop == i,
                 2,
+                i,
+            );
+        }
+        for (i, (on, name, note)) in FPS.iter().enumerate() {
+            let rect = card(x, 3, i, w);
+            frame(
+                r,
+                rect,
+                name,
+                note,
+                *on == self.settings.show_fps,
+                self.row == 3 && self.fps == i,
+                3,
                 i,
             );
         }
@@ -318,7 +342,7 @@ mod tests {
         settings.sidebar_style = SidebarStyle::Floating;
         let screen = Appearance::new(&settings);
         assert_eq!((screen.graph, screen.sidebar), (1, 1));
-        assert_eq!(screen.backdrop, 0);
+        assert_eq!((screen.backdrop, screen.fps), (0, 0));
         settings.backdrop = BackdropStyle::Off;
         assert_eq!(Appearance::new(&settings).backdrop, 2);
     }

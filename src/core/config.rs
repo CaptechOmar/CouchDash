@@ -401,6 +401,8 @@ pub struct Settings {
     pub sidebar_style: SidebarStyle,
     /// The blurred art behind the pages.
     pub backdrop: BackdropStyle,
+    /// Show the frame rate in a corner while the screen moves.
+    pub show_fps: bool,
     /// How far back the MySpeed page looks.
     pub myspeed_range: SpeedRange,
 }
@@ -428,6 +430,7 @@ impl std::fmt::Debug for Settings {
             .field("graph_style", &self.graph_style)
             .field("sidebar_style", &self.sidebar_style)
             .field("backdrop", &self.backdrop)
+            .field("show_fps", &self.show_fps)
             .field("myspeed_range", &self.myspeed_range)
             .finish()
     }
