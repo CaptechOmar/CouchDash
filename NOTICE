@@ -41,7 +41,7 @@ Data sources and trademarks:
   (https://github.com/googlefonts/noto-emoji).
 - Material Design Icons (Pictogrammers), Apache-2.0: the CPU, memory, hard disk and
   network icons (assets/ui-icons/mdi-*.png, licence in assets/ui-icons/LICENSE-mdi).
-- The request, watchlist, Seerr, MySpeed and home icons (assets/ui-icons/request.png, watchlist.png
+- The request, watchlist, Seerr, MySpeed, home, and sidebar calendar, dashdot and MySpeed icons (assets/ui-icons/request.png, watchlist.png
   seerr.png, myspeed.png and home.png) were supplied by the project owner; their original source and
   license are to be confirmed.
 - TVmaze: TV schedule data from https://www.tvmaze.com, licensed
