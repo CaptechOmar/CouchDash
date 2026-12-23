@@ -354,24 +354,58 @@ impl Renderer {
         radius: f32,
         border: f32,
     ) {
-        if self.off_view(p) {
+        self.quad_shaped(texture, p, p, uv, colors, radius, border);
+    }
+
+    /// Draws only the part `p` of a rounded shape that fills `shape`. Pieces of one shape share
+    /// its outline, so the outline of a big card can be drawn without shading its inside.
+    #[allow(clippy::too_many_arguments)]
+    fn quad_shaped(
+        &mut self,
+        texture: u32,
+        p: Rect,
+        shape: Rect,
+        uv: Rect,
+        colors: [Color; 4],
+        radius: f32,
+        border: f32,
+    ) {
+        // Nothing to show: wholly see-through, or out of view.
+        if colors.iter().all(|c| c.3 <= 0.002) || self.off_view(p) {
             return;
         }
         self.bind(texture);
-        let (hw, hh) = (p.w / 2., p.h / 2.);
+        let (hw, hh) = (shape.w / 2., shape.h / 2.);
+        let (cx, cy) = (shape.x + hw, shape.y + hh);
         let corners = [
-            (p.x, p.y, uv.x, uv.y, colors[0], -hw, -hh),
-            (p.right(), p.y, uv.right(), uv.y, colors[1], hw, -hh),
+            (p.x, p.y, uv.x, uv.y, colors[0], p.x - cx, p.y - cy),
+            (
+                p.right(),
+                p.y,
+                uv.right(),
+                uv.y,
+                colors[1],
+                p.right() - cx,
+                p.y - cy,
+            ),
             (
                 p.right(),
                 p.bottom(),
                 uv.right(),
                 uv.bottom(),
                 colors[2],
-                hw,
-                hh,
+                p.right() - cx,
+                p.bottom() - cy,
             ),
-            (p.x, p.bottom(), uv.x, uv.bottom(), colors[3], -hw, hh),
+            (
+                p.x,
+                p.bottom(),
+                uv.x,
+                uv.bottom(),
+                colors[3],
+                p.x - cx,
+                p.bottom() - cy,
+            ),
         ];
         let radius = radius.min(hw).min(hh).max(0.);
         for (x, y, u, v, c, lx, ly) in corners {
@@ -531,15 +565,31 @@ impl Renderer {
     pub fn border(&mut self, r: Rect, radius: f32, width: f32, color: Color) {
         let p = self.phys(r);
         let id = self.white.id;
-        self.quad(
-            id,
-            p,
-            Rect::new(0., 0., 1., 1.),
-            color,
-            color,
-            radius * self.scale,
-            (width * self.scale).max(1.),
-        );
+        let radius = (radius * self.scale).min(p.w / 2.).min(p.h / 2.).max(0.);
+        let line = (width * self.scale).max(1.);
+        let uv = Rect::new(0., 0., 1., 1.);
+        let colors = [color; 4];
+        // Only the ring is visible, so draw just the four corners and four edges around it
+        // instead of shading the whole inside of the card for nothing.
+        let m = radius.max(line).ceil() + 1.;
+        let edge = line.ceil() + 1.;
+        if p.w < 2. * m + 2. || p.h < 2. * m + 2. {
+            self.quad4(id, p, uv, colors, radius, line);
+            return;
+        }
+        let pieces = [
+            Rect::new(p.x, p.y, m, m),
+            Rect::new(p.right() - m, p.y, m, m),
+            Rect::new(p.x, p.bottom() - m, m, m),
+            Rect::new(p.right() - m, p.bottom() - m, m, m),
+            Rect::new(p.x + m, p.y, p.w - 2. * m, edge),
+            Rect::new(p.x + m, p.bottom() - edge, p.w - 2. * m, edge),
+            Rect::new(p.x, p.y + m, edge, p.h - 2. * m),
+            Rect::new(p.right() - edge, p.y + m, edge, p.h - 2. * m),
+        ];
+        for piece in pieces {
+            self.quad_shaped(id, piece, p, uv, colors, radius, line);
+        }
     }
 
     /// The part of `texture` that cover-fits `r`, in texture coordinates.
