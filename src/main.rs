@@ -550,17 +550,27 @@ fn run() -> Result<(), String> {
         {
             app.key(key);
         }
+        let prep = Instant::now();
         app.update(dt);
         let (width, height) = window.drawable_size();
         renderer.begin(width, height, theme::BG);
         app.draw(&mut renderer);
         renderer.end();
+        brewdash::ui::FRAME_PREP_US.store(
+            prep.elapsed().as_micros() as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         frame += 1;
         let finished = options.frames.is_some_and(|limit| frame >= limit);
         if finished && let Some(path) = &options.screenshot {
             save_png(path, width, height)?;
         }
+        let swap = Instant::now();
         window.gl_swap_window();
+        brewdash::ui::FRAME_SWAP_US.store(
+            swap.elapsed().as_micros() as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if finished {
             break;
         }

@@ -852,6 +852,8 @@ struct FrameMeter {
     since: Option<std::time::Instant>,
     frames: u32,
     worst: f32,
+    prep: f32,
+    swap: f32,
     text: String,
 }
 
@@ -872,13 +874,22 @@ impl FrameMeter {
         let since = *self.since.get_or_insert(now);
         self.frames += 1;
         self.worst = self.worst.max(gap);
+        let ms = |counter: &std::sync::atomic::AtomicU32| {
+            counter.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.
+        };
+        self.prep = self.prep.max(ms(&super::FRAME_PREP_US));
+        self.swap = self.swap.max(ms(&super::FRAME_SWAP_US));
         let elapsed = now.duration_since(since).as_secs_f32();
         if elapsed >= 0.5 {
             self.text = format!(
-                "{:.0} fps   worst {:.0} ms",
+                "{:.0} fps   worst {:.0} ms   prepare {:.0}   swap {:.0}",
                 self.frames as f32 / elapsed,
-                self.worst * 1000.
+                self.worst * 1000.,
+                self.prep,
+                self.swap
             );
+            self.prep = 0.;
+            self.swap = 0.;
             self.since = Some(now);
             self.frames = 0;
             self.worst = 0.;

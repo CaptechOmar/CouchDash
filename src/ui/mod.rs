@@ -116,6 +116,12 @@ pub struct Hit {
 /// idling at a few frames a second (which made automatic scrolling choppy).
 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// How long the last frame spent preparing and submitting its drawing, and then waiting in the
+/// buffer swap, in microseconds. Shown by the frame rate counter to tell the processor from the
+/// graphics chip.
+pub static FRAME_PREP_US: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static FRAME_SWAP_US: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn busy() {
     BUSY.store(true, std::sync::atomic::Ordering::Relaxed);
 }
