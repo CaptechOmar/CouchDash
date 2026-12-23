@@ -304,10 +304,25 @@ fn run() -> Result<(), String> {
     gl_attr.set_depth_size(0);
     gl_attr.set_stencil_size(0);
 
-    let mut builder = video.window("CouchDash", 1920, 1080);
-    builder.opengl().allow_highdpi().position_centered();
-    // Borderless fullscreen everywhere; on a computer F11 switches to a normal window.
-    builder.fullscreen_desktop().resizable();
+    // On the TV the window is true fullscreen at the display's own size, exactly as the native
+    // Couchtunes app opens it; the desktop-style fullscreen goes through the compositor and
+    // was held to 30 frames a second. On a computer it is borderless fullscreen and F11
+    // switches to a normal window.
+    let (width, height) = if webos {
+        video
+            .desktop_display_mode(0)
+            .map(|mode| (mode.w.max(1) as u32, mode.h.max(1) as u32))
+            .unwrap_or((1920, 1080))
+    } else {
+        (1920, 1080)
+    };
+    let mut builder = video.window("CouchDash", width, height);
+    builder.opengl().allow_highdpi();
+    if webos {
+        builder.fullscreen();
+    } else {
+        builder.position_centered().fullscreen_desktop().resizable();
+    }
     let mut window = builder.build().map_err(|e| e.to_string())?;
     // The window and task bar icon on a computer (the TV uses the package's icon).
     if !webos && let Ok(image) = image::open(assets.join("icons").join("app-icon-256.png")) {
