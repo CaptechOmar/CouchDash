@@ -121,12 +121,28 @@ void main() {
 }
 ";
 
+/// A run of quads drawn with one texture and one clip.
+struct Batch {
+    texture: u32,
+    first: usize,
+    quads: usize,
+    scissor: Option<[i32; 4]>,
+}
+
 pub struct Renderer {
     program: u32,
     vbo: u32,
     ibo: u32,
     u_size: i32,
+    /// Every vertex of the frame so far; sent to the graphics chip once, in `execute`.
     verts: Vec<f32>,
+    /// The runs of quads in `verts` that share a texture and clip, in drawing order.
+    batches: Vec<Batch>,
+    /// How many quads of `verts` already belong to a batch.
+    closed: usize,
+    /// The clip that new batches are recorded with, and the one the chip currently has.
+    scissor: Option<[i32; 4]>,
+    gl_scissor: Option<[i32; 4]>,
     bound: u32,
     white: Texture,
     atlas: Texture,
@@ -225,6 +241,10 @@ impl Renderer {
                 ibo,
                 u_size,
                 verts: Vec::with_capacity(MAX_QUADS * 4 * FLOATS),
+                batches: Vec::new(),
+                closed: 0,
+                scissor: None,
+                gl_scissor: None,
                 bound: 0,
                 white,
                 atlas,
@@ -246,6 +266,11 @@ impl Renderer {
         self.scale = self.base;
         self.shift = (0., 0.);
         self.clips.clear();
+        self.verts.clear();
+        self.batches.clear();
+        self.closed = 0;
+        self.scissor = None;
+        self.gl_scissor = None;
         // SAFETY: GL calls on the current context.
         unsafe {
             gl::Viewport(0, 0, width as i32, height as i32);
@@ -271,24 +296,45 @@ impl Renderer {
 
     pub fn end(&mut self) {
         self.flush();
+        self.execute();
     }
 
+    /// Closes the run of quads drawn so far; nothing reaches the graphics chip yet.
     fn flush(&mut self) {
-        if self.verts.is_empty() {
+        let total = self.verts.len() / (FLOATS * 4);
+        if total > self.closed {
+            self.batches.push(Batch {
+                texture: self.bound,
+                first: self.closed,
+                quads: total - self.closed,
+                scissor: self.scissor,
+            });
+            self.closed = total;
+        }
+    }
+
+    /// Sends the whole frame's vertices to the graphics chip in one upload and draws every run.
+    /// One upload per frame, instead of one per texture change, keeps the processor from
+    /// waiting for the chip to finish with the buffer each time.
+    fn execute(&mut self) {
+        self.flush();
+        if self.batches.is_empty() {
+            self.verts.clear();
+            self.closed = 0;
             return;
         }
-        let quads = self.verts.len() / (FLOATS * 4);
-        // SAFETY: the vertex buffer holds MAX_QUADS quads and `verts` never exceeds it.
+        let quad_bytes = FLOATS * 4 * 4;
+        // SAFETY: the buffers belong to this renderer, `verts` outlives the upload, and every
+        // batch lies inside it with at most MAX_QUADS quads, which the index buffer covers.
         unsafe {
             gl::ActiveTexture(gl::TEXTURE0);
-            gl::BindTexture(gl::TEXTURE_2D, self.bound);
             gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
             gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, self.ibo);
-            gl::BufferSubData(
+            gl::BufferData(
                 gl::ARRAY_BUFFER,
-                0,
                 (self.verts.len() * 4) as isize,
                 self.verts.as_ptr().cast(),
+                gl::STREAM_DRAW,
             );
             let stride = (FLOATS * 4) as i32;
             let layout = [
@@ -298,25 +344,48 @@ impl Renderer {
                 (3, 2, 8),
                 (4, 4, 10),
             ];
-            for (index, size, offset) in layout {
+            for index in 0..5 {
                 gl::EnableVertexAttribArray(index);
-                gl::VertexAttribPointer(
-                    index,
-                    size,
-                    gl::FLOAT,
-                    gl::FALSE,
-                    stride,
-                    (offset * 4) as *const _,
+            }
+            let mut texture = u32::MAX;
+            for batch in &self.batches {
+                if batch.scissor != self.gl_scissor {
+                    match batch.scissor {
+                        Some([x, y, w, h]) => {
+                            gl::Enable(gl::SCISSOR_TEST);
+                            gl::Scissor(x, y, w, h);
+                        }
+                        None => gl::Disable(gl::SCISSOR_TEST),
+                    }
+                    self.gl_scissor = batch.scissor;
+                }
+                if batch.texture != texture {
+                    gl::BindTexture(gl::TEXTURE_2D, batch.texture);
+                    texture = batch.texture;
+                }
+                let base = batch.first * quad_bytes;
+                for (index, size, offset) in layout {
+                    gl::VertexAttribPointer(
+                        index,
+                        size,
+                        gl::FLOAT,
+                        gl::FALSE,
+                        stride,
+                        (base + offset * 4) as *const _,
+                    );
+                }
+                gl::DrawElements(
+                    gl::TRIANGLES,
+                    (batch.quads * 6) as i32,
+                    gl::UNSIGNED_SHORT,
+                    std::ptr::null(),
                 );
             }
-            gl::DrawElements(
-                gl::TRIANGLES,
-                (quads * 6) as i32,
-                gl::UNSIGNED_SHORT,
-                std::ptr::null(),
-            );
+            gl::BindTexture(gl::TEXTURE_2D, self.bound);
         }
         self.verts.clear();
+        self.batches.clear();
+        self.closed = 0;
     }
 
     fn bind(&mut self, texture: u32) {
@@ -324,7 +393,7 @@ impl Renderer {
             self.flush();
             self.bound = texture;
         }
-        if self.verts.len() >= MAX_QUADS * 4 * FLOATS {
+        if self.verts.len() / (FLOATS * 4) - self.closed >= MAX_QUADS {
             self.flush();
         }
     }
@@ -675,21 +744,14 @@ impl Renderer {
     fn apply_clip(&mut self) {
         self.flush();
         let clip = self.clips.last().map(|r| self.phys(*r));
-        // SAFETY: GL calls on the current context.
-        unsafe {
-            match clip {
-                Some(p) => {
-                    gl::Enable(gl::SCISSOR_TEST);
-                    gl::Scissor(
-                        p.x.floor() as i32,
-                        (self.height as f32 - p.bottom()).floor() as i32,
-                        p.w.ceil() as i32,
-                        p.h.ceil() as i32,
-                    );
-                }
-                None => gl::Disable(gl::SCISSOR_TEST),
-            }
-        }
+        self.scissor = clip.map(|p| {
+            [
+                p.x.floor() as i32,
+                (self.height as f32 - p.bottom()).floor() as i32,
+                p.w.ceil() as i32,
+                p.h.ceil() as i32,
+            ]
+        });
     }
 
     pub fn current_clip(&self) -> Option<Rect> {
@@ -745,7 +807,7 @@ impl Renderer {
             // Glyphs queued after the reset stay pending; ones from before it are rasterised
             // again by the second layout.
             self.fonts.reset = false;
-            self.flush();
+            self.execute();
             glyphs = self.layout(text, weight, px);
             self.fonts.reset = false;
         }
@@ -846,7 +908,6 @@ impl Renderer {
     }
 
     pub fn upload(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
-        self.flush();
         let texture = upload_rgba(width, height, rgba);
         // SAFETY: restore the batch's texture binding.
         unsafe { gl::BindTexture(gl::TEXTURE_2D, self.bound) };
@@ -854,7 +915,8 @@ impl Renderer {
     }
 
     pub fn delete(&mut self, texture: Texture) {
-        self.flush();
+        // Queued quads may still use it, so draw them before it goes.
+        self.execute();
         if self.bound == texture.id {
             self.bound = 0;
         }
