@@ -182,12 +182,12 @@ impl Screen for Adguard {
         widgets::heading(r, x, TOP - off, "Protection");
         let enabled = o.summary.enabled;
         let tw = r.measure("Protection", TITLE, Weight::Semibold);
-        let switch = Rect::new(x + tw + 36., TOP + 14. - off, 104., 56.);
+        let switch = Rect::new(x + tw + 36., TOP + 17. - off, 104., 50.);
         crate::ui::hit(switch, zone::BUTTONS, 0);
         let focus = self.button == 0;
         r.rounded(
             switch,
-            28.,
+            25.,
             if enabled {
                 DASH_GREEN.alpha(0.85)
             } else {
@@ -195,15 +195,15 @@ impl Screen for Adguard {
             },
         );
         let knob = if enabled {
-            switch.right() - 52.
+            switch.right() - 46.
         } else {
             switch.x + 4.
         };
-        r.rounded(Rect::new(knob, switch.y + 4., 48., 48.), 24., TEXT);
+        r.rounded(Rect::new(knob, switch.y + 4., 42., 42.), 21., TEXT);
         if focus {
             r.border(
                 Rect::new(switch.x - 5., switch.y - 5., switch.w + 10., switch.h + 10.),
-                33.,
+                30.,
                 3.,
                 TEXT.alpha(0.9),
             );

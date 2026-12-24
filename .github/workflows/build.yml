@@ -95,19 +95,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish beta update repository
+      - name: Prepare beta update repository
         if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_tag == '')) && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           base="https://github.com/${{ github.repository }}/releases/download/beta"
           icon="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/assets/icons/icon.png"
           node tools/gen-repo.mjs dist/*.ipk repo "$base" "$icon" "https://github.com/${{ github.repository }}"
-          gh release delete beta --cleanup-tag --yes || true
-          gh release create beta dist/*.ipk dist/sha256sums repo/manifest.json repo/apps.json \
-            --prerelease --target "${{ github.sha }}" \
-            --title "CouchDash beta ${{ steps.ver.outputs.build }}" \
-            --notes "Rolling beta build of the latest main (${{ github.sha }}). Add this address in the Homebrew Channel under Settings, Repositories: $base/apps.json"
+          mkdir beta
+          cp dist/sha256sums repo/manifest.json repo/apps.json beta/
+
+      - name: Upload beta update repository
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_tag == '')) && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CouchDash-beta-repo
+          path: beta/*
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Publish GitHub Release
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
@@ -119,3 +123,30 @@ jobs:
           files: dist/*.ipk
           fail_on_unmatched_files: true
           prerelease: ${{ contains(inputs.release_tag || github.ref_name, '-') }}
+
+  desktop:
+    name: Desktop builds
+    uses: ./.github/workflows/desktop.yml
+
+  release:
+    name: Publish the beta release
+    needs: [checks-and-build, desktop]
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_tag == '')) && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Replace the beta release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          base="https://github.com/${{ github.repository }}/releases/download/beta"
+          gh release delete beta --cleanup-tag --yes || true
+          gh release create beta dist/* \
+            --prerelease --target "${{ github.sha }}" \
+            --title "CouchDash beta ${{ github.run_number }}" \
+            --notes "Rolling build of the latest main (${{ github.sha }}): the TV package, plus an AppImage and a Flatpak bundle for Linux and a zip for Windows. Add this address in the Homebrew Channel under Settings, Repositories: $base/apps.json"

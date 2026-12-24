@@ -287,9 +287,11 @@ fn frame(
 ) {
     crate::ui::hit(rect, zone::CONTENT, row * 10 + i);
     if focused {
-        r.rounded(
-            Rect::new(rect.x - 5., rect.y - 5., rect.w + 10., rect.h + 10.),
-            RADIUS + 5.,
+        // A bright outline, so the card and its text stay readable.
+        r.border(
+            Rect::new(rect.x - 6., rect.y - 6., rect.w + 12., rect.h + 12.),
+            RADIUS + 6.,
+            4.,
             TEXT,
         );
     }

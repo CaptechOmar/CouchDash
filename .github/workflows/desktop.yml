@@ -1,18 +1,13 @@
 name: Build CouchDash desktop
 
-# Linux (AppImage, Flatpak) and Windows builds. The TV package is built by build.yml.
+# Linux (AppImage, Flatpak) and Windows builds. build.yml runs this alongside the TV package and
+# publishes everything on one release; run on its own it only produces artifacts.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: couchdash-desktop-${{ github.ref }}
-  cancel-in-progress: true
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -127,25 +122,3 @@ jobs:
           name: CouchDash-Windows
           path: out/*.zip
           if-no-files-found: error
-
-  publish:
-    name: Publish desktop beta
-    needs: [appimage, flatpak, windows]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Replace the desktop-beta release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          ls -l dist
-          gh release delete desktop-beta --cleanup-tag --yes || true
-          gh release create desktop-beta dist/* \
-            --prerelease --target "${{ github.sha }}" \
-            --title "CouchDash desktop beta ${{ github.run_number }}" \
-            --notes "Rolling desktop builds of the latest main (${{ github.sha }}): an AppImage and a Flatpak bundle for Linux and a zip for Windows. The TV package is on the beta release."

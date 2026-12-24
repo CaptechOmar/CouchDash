@@ -85,7 +85,7 @@ CouchDash needs webOS 4 or later.
 
 ### On a computer (Linux and Windows)
 
-Every push to `main` also builds desktop versions, published on the rolling [`desktop-beta` release](../../releases/tag/desktop-beta):
+Every push to `main` also builds desktop versions, published on the same rolling [`beta` release](../../releases/tag/beta) as the TV package:
 
 - **Linux AppImage:** `CouchDash-x86_64.AppImage`. Make it executable (`chmod +x`) and run it.
 - **Linux Flatpak:** `CouchDash-x86_64.flatpak`. Install it with `flatpak install --user CouchDash-x86_64.flatpak`.
