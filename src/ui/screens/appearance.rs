@@ -54,6 +54,9 @@ pub struct Appearance {
     sidebar: usize,
     backdrop: usize,
     fps: usize,
+    /// How far each card has grown for focus, 0 to 1, by row and column.
+    grows: [[f32; 3]; 4],
+    last_time: f64,
     settings: Settings,
 }
 
@@ -74,6 +77,8 @@ impl Appearance {
                 .position(|s| s.0 == settings.backdrop)
                 .unwrap_or(0),
             fps: usize::from(settings.show_fps),
+            grows: [[0.; 3]; 4],
+            last_time: 0.,
             settings: settings.clone(),
         }
     }
@@ -140,7 +145,22 @@ impl Screen for Appearance {
         Action::None
     }
 
-    fn draw(&mut self, r: &mut Renderer, _ctx: &mut Ctx) {
+    fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
+        let dt = crate::ui::step_dt((ctx.time - self.last_time) as f32);
+        self.last_time = ctx.time;
+        let k = 1. - (-dt * 14.).exp();
+        let focus = (self.row, *self.column());
+        for (row, grows) in self.grows.iter_mut().enumerate() {
+            for (col, grow) in grows.iter_mut().enumerate() {
+                let goal = if (row, col) == focus { 1. } else { 0. };
+                *grow += (goal - *grow) * k;
+                if (goal - *grow).abs() < 0.01 {
+                    *grow = goal;
+                } else {
+                    crate::ui::busy();
+                }
+            }
+        }
         let x = content().x;
         widgets::heading(r, x, TOP, "Appearance");
         widgets::text(
@@ -170,16 +190,7 @@ impl Screen for Appearance {
         for (i, (style, name, note)) in STYLES.iter().enumerate() {
             let rect = card(x, 0, i, w);
             let in_use = *style == self.settings.graph_style;
-            frame(
-                r,
-                rect,
-                name,
-                note,
-                in_use,
-                self.row == 0 && self.graph == i,
-                0,
-                i,
-            );
+            frame(r, rect, name, note, in_use, self.grows[0][i], 0, i);
             // The preview draws with the style of this card, whatever is set right now.
             let area = Rect::new(rect.x + 30., rect.y + 104., rect.w - 60., 80.);
             let before = graph_smooth();
@@ -192,16 +203,7 @@ impl Screen for Appearance {
         for (i, (style, name, note)) in SIDEBARS.iter().enumerate() {
             let rect = card(x, 1, i, w);
             let in_use = *style == self.settings.sidebar_style;
-            frame(
-                r,
-                rect,
-                name,
-                note,
-                in_use,
-                self.row == 1 && self.sidebar == i,
-                1,
-                i,
-            );
+            frame(r, rect, name, note, in_use, self.grows[1][i], 1, i);
             // A tiny screen with the menu on its left.
             let screen = Rect::new(rect.x + 30., rect.y + 104., rect.w - 60., 80.);
             r.rounded(screen, 12., BG);
@@ -252,7 +254,7 @@ impl Screen for Appearance {
                 name,
                 note,
                 *style == self.settings.backdrop,
-                self.row == 2 && self.backdrop == i,
+                self.grows[2][i],
                 2,
                 i,
             );
@@ -265,7 +267,7 @@ impl Screen for Appearance {
                 name,
                 note,
                 *on == self.settings.show_fps,
-                self.row == 3 && self.fps == i,
+                self.grows[3][i],
                 3,
                 i,
             );
@@ -281,21 +283,18 @@ fn frame(
     name: &str,
     note: &str,
     in_use: bool,
-    focused: bool,
+    grow: f32,
     row: usize,
     i: usize,
 ) {
     crate::ui::hit(rect, zone::CONTENT, row * 10 + i);
-    if focused {
-        // A bright outline, so the card and its text stay readable.
-        r.border(
-            Rect::new(rect.x - 6., rect.y - 6., rect.w + 12., rect.h + 12.),
-            RADIUS + 6.,
-            4.,
-            TEXT,
-        );
-    }
+    // The focused card grows a little and gets a brighter edge; its text stays readable.
+    let by = 12. * grow;
+    let rect = Rect::new(rect.x - by, rect.y - by, rect.w + 2. * by, rect.h + 2. * by);
     crate::ui::widgets::frost(r, rect);
+    if grow > 0. {
+        r.border(rect, RADIUS, 3., TEXT.alpha(0.85 * grow));
+    }
     widgets::text(
         r,
         rect.x + 30.,
