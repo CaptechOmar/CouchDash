@@ -215,6 +215,7 @@ impl Section {
             Self::UpcomingMovies => "/discover/movies/upcoming",
             Self::PopularTv => "/discover/tv",
             Self::UpcomingTv => "/discover/tv/upcoming",
+            Self::Watchlist => "/discover/watchlist",
             _ => return None,
         })
     }
@@ -421,6 +422,17 @@ pub fn browse_page(
 ) -> ApiResult<Vec<Media>> {
     if path.starts_with("/collection") && page > 1 {
         return Ok(Vec::new());
+    }
+    if path == "/discover/watchlist" {
+        // The watchlist names its titles but has no artwork: each one is read for it.
+        let json = get(t, c, &format!("{path}?page={page}"))?;
+        return Ok(list(json.get("results").unwrap_or(&Value::Null))
+            .iter()
+            .filter_map(|v| {
+                let kind = MediaType::parse(&s(v, "mediaType"))?;
+                details(t, c, kind, i(v, "tmdbId")).ok().map(|d| d.media)
+            })
+            .collect());
     }
     let query = if path.starts_with("/collection") {
         String::new()

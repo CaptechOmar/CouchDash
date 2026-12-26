@@ -141,7 +141,7 @@ impl Discover {
                     if loader.due(jobs, time, 900.) {
                         loader.request(jobs, time, move |t| match section {
                             Section::RecentlyAdded => seerr::recently_added(t, &c, 10),
-                            Section::Watchlist => seerr::watchlist_media(t, &c, 12),
+                            Section::Watchlist => seerr::watchlist_media(t, &c, 20),
                             Section::Trending => seerr::discover(t, &c, Row::Trending),
                             Section::PopularMovies => seerr::discover(t, &c, Row::PopularMovies),
                             Section::UpcomingMovies => seerr::discover(t, &c, Row::UpcomingMovies),
