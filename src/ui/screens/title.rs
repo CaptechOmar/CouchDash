@@ -434,11 +434,15 @@ impl Screen for MediaDetail {
             Key::Up => self.focus = self.focus.saturating_sub(1),
             Key::Down => self.focus = (self.focus + 1).min(items.len() - 1),
             Key::Left => match item {
-                Item::Buttons => self.button = self.button.saturating_sub(1),
-                Item::Season(_) | Item::Collection => {}
+                Item::Buttons if self.button == 0 => return Action::FocusRail,
+                Item::Buttons => self.button -= 1,
+                Item::Season(_) | Item::Collection => return Action::FocusRail,
                 _ => {
                     let c = &mut self.columns[Self::slot(item)];
-                    *c = c.saturating_sub(1);
+                    if *c == 0 {
+                        return Action::FocusRail;
+                    }
+                    *c -= 1;
                 }
             },
             Key::Right => match item {
@@ -471,11 +475,11 @@ impl Screen for MediaDetail {
                 Item::Cast => {
                     let at = self.columns[0];
                     if let Some(p) = self.details.data.as_ref().and_then(|d| d.cast.get(at)) {
-                        return Action::Toast(if p.role.is_empty() {
-                            p.name.clone()
-                        } else {
-                            format!("{} as {}", p.name, p.role)
-                        });
+                        return Action::Push(Box::new(super::person::PersonScreen::new(
+                            p.id,
+                            p.name.clone(),
+                            p.photo.clone(),
+                        )));
                     }
                 }
                 Item::Recs | Item::Similar => {
@@ -1104,7 +1108,7 @@ fn money(n: i64) -> String {
 }
 
 /// "2021-09-15" -> "Sep 15, 2021"; anything else comes back as it was.
-fn long_date(date: &str) -> String {
+pub(super) fn long_date(date: &str) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];

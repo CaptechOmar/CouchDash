@@ -225,7 +225,19 @@ fn paint(r: &mut Renderer, ctx: &mut Ctx, at: Rect, request: &Request, grow: f32
     );
     let sw = r.measure("Status", BODY, Weight::Semibold);
     let lw = r.measure(label, SMALL, Weight::Semibold);
-    let pill = Rect::new(x + sw + 14., y, (lw + 32.).min(width - sw - 14.), 40.);
+    // A processing request carries a small ring after the label: how much has downloaded, or a
+    // turning arc while that is not known.
+    let ring = if outcome == Outcome::Processing {
+        36.
+    } else {
+        0.
+    };
+    let pill = Rect::new(
+        x + sw + 14.,
+        y,
+        (lw + 32. + ring).min(width - sw - 14.),
+        40.,
+    );
     if outcome == Outcome::Processing {
         r.rounded(pill, 20., color.alpha(0.22));
         r.border(pill, 20., 2., color);
@@ -240,6 +252,51 @@ fn paint(r: &mut Renderer, ctx: &mut Ctx, at: Rect, request: &Request, grow: f32
         SMALL,
         Weight::Semibold,
         TEXT,
-        pill.w - 24.,
+        pill.w - 24. - ring,
     );
+    if ring > 0. {
+        progress_ring(
+            r,
+            (pill.right() - 26., pill.y + 20.),
+            request.progress,
+            ctx.time,
+        );
+    }
+}
+
+/// A small ring at `center`: filled clockwise from the top to `progress`, or a quarter arc
+/// turning round while the progress is unknown.
+pub(super) fn progress_ring(
+    r: &mut Renderer,
+    center: (f32, f32),
+    progress: Option<f32>,
+    time: f64,
+) {
+    const RADIUS: f32 = 10.;
+    let arc = |from: f32, sweep: f32| -> Vec<(f32, f32)> {
+        let steps = ((sweep / std::f32::consts::TAU) * 40.).ceil().max(2.) as usize;
+        (0..=steps)
+            .map(|n| {
+                let angle = from + sweep * n as f32 / steps as f32;
+                (
+                    center.0 + RADIUS * angle.cos(),
+                    center.1 + RADIUS * angle.sin(),
+                )
+            })
+            .collect()
+    };
+    let top = -std::f32::consts::FRAC_PI_2;
+    r.polyline(&arc(top, std::f32::consts::TAU), 3.5, TEXT.alpha(0.25));
+    match progress {
+        Some(p) => {
+            if p > 0.01 {
+                r.polyline(&arc(top, std::f32::consts::TAU * p.min(1.)), 3.5, TEXT);
+            }
+        }
+        None => {
+            let turn = (time * 3.) as f32;
+            r.polyline(&arc(turn, std::f32::consts::FRAC_PI_2), 3.5, TEXT);
+            crate::ui::busy();
+        }
+    }
 }

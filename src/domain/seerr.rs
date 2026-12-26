@@ -1,5 +1,5 @@
 //! Seerr (Overseerr/Jellyseerr API, `/api/v1`): discovery, search, requests and issues.
-use super::api::{ApiResult, get_json, i, list, query_escape, s, send_json};
+use super::api::{ApiResult, f, get_json, i, list, query_escape, s, send_json};
 use crate::core::{
     config::ServiceConfig,
     http::{KeyAuth, Method, Transport},
@@ -397,6 +397,7 @@ pub struct Details {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Person {
+    pub id: i64,
     pub name: String,
     pub role: String,
     pub photo: Option<String>,
@@ -455,11 +456,61 @@ fn people(json: &Value) -> Vec<Person> {
         .iter()
         .take(20)
         .map(|p| Person {
+            id: i(p, "id"),
             name: s(p, "name"),
             role: s(p, "character"),
             photo: poster_url(&s(p, "profilePath")),
         })
         .collect()
+}
+
+/// Who a person is, with everything they appear in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PersonPage {
+    pub id: i64,
+    pub name: String,
+    pub photo: Option<String>,
+    pub born: String,
+    pub birthplace: String,
+    pub also_known_as: Vec<String>,
+    pub biography: String,
+    pub appearances: Vec<Media>,
+}
+
+/// A person's details and their films and shows, most popular first.
+pub fn person(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<PersonPage> {
+    let json = get(t, c, &format!("/person/{id}"))?;
+    // The credits are a nice extra: a failure still leaves the page worth showing.
+    let credits = get(t, c, &format!("/person/{id}/combined_credits")).unwrap_or(Value::Null);
+    let mut appearances: Vec<Media> = Vec::new();
+    let mut seen = Vec::new();
+    let mut cast: Vec<&Value> = list(credits.get("cast").unwrap_or(&Value::Null))
+        .iter()
+        .collect();
+    cast.sort_by(|a, b| f(b, "popularity").total_cmp(&f(a, "popularity")));
+    for entry in cast {
+        let Some(media) = parse_media(entry, None) else {
+            continue;
+        };
+        if seen.contains(&(media.kind, media.tmdb_id)) {
+            continue;
+        }
+        seen.push((media.kind, media.tmdb_id));
+        appearances.push(media);
+    }
+    Ok(PersonPage {
+        id,
+        name: s(&json, "name"),
+        photo: poster_url(&s(&json, "profilePath")),
+        born: s(&json, "birthday"),
+        birthplace: s(&json, "placeOfBirth"),
+        also_known_as: list(json.get("alsoKnownAs").unwrap_or(&Value::Null))
+            .iter()
+            .filter_map(|n| n.as_str().map(str::to_owned))
+            .collect(),
+        biography: s(&json, "biography"),
+        appearances,
+    })
 }
 
 /// More like this (`similar` false) or similar titles (`similar` true).
@@ -807,6 +858,8 @@ pub struct Request {
     pub year: String,
     pub backdrop: Option<String>,
     pub avatar: Option<String>,
+    /// How much of the download is done (0 to 1), when Radarr or Sonarr reports one.
+    pub progress: Option<f32>,
 }
 
 /// How a request reads on the dashboard: a short label and a tone.
@@ -903,6 +956,7 @@ fn requests_taking(
                     .and_then(Value::as_str)
                     .filter(|a| !a.is_empty())
                     .map(str::to_owned),
+                progress: download_progress(media),
             })
         })
         .collect();
@@ -917,6 +971,15 @@ fn requests_taking(
         }
     }
     Ok(out)
+}
+
+/// The share of a title's download that is finished, from the queue entries Seerr attaches to
+/// its media (a series can have several, one per episode being fetched).
+fn download_progress(media: &Value) -> Option<f32> {
+    let queue = list(media.get("downloadStatus")?);
+    let size: f64 = queue.iter().map(|d| f(d, "size")).sum();
+    let left: f64 = queue.iter().map(|d| f(d, "sizeLeft")).sum();
+    (size > 0.).then(|| (1. - left / size).clamp(0., 1.) as f32)
 }
 
 pub fn approve(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<()> {
@@ -1086,6 +1149,14 @@ mod tests {
     }
 
     #[test]
+    fn download_progress_adds_up_the_queue() {
+        let media = json!({"downloadStatus": [{"size": 3000.0, "sizeLeft": 1500.0}, {"size": 1000.0, "sizeLeft": 0.0}]});
+        assert_eq!(download_progress(&media), Some(0.625));
+        assert_eq!(download_progress(&json!({"downloadStatus": []})), None);
+        assert_eq!(download_progress(&json!({})), None);
+    }
+
+    #[test]
     fn outcomes_read_in_plain_words() {
         let mut r = Request {
             id: 1,
@@ -1101,6 +1172,7 @@ mod tests {
             year: String::new(),
             backdrop: None,
             avatar: None,
+            progress: None,
         };
         assert_eq!(r.outcome().1, "Pending");
         r.status = 2;
@@ -1151,6 +1223,33 @@ mod tests {
         let items = browse(&fake, &config(), "/discover/movies/genre/28").unwrap();
         assert_eq!(items[0].title, "A");
         assert_eq!(items[0].kind, MediaType::Movie);
+    }
+
+    #[test]
+    fn a_person_lists_their_work_once_each_most_popular_first() {
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v1/person/5",
+                200,
+                r#"{"name":"Jo","birthday":"1968-10-12","placeOfBirth":"Sydney",
+                   "alsoKnownAs":["J","Joey"],"biography":"Hi","profilePath":"/p.jpg"}"#,
+            )
+            .on(
+                Method::Get,
+                "/api/v1/person/5/combined_credits",
+                200,
+                r#"{"cast":[
+                  {"id":1,"mediaType":"movie","title":"Low","popularity":1},
+                  {"id":2,"mediaType":"tv","name":"High","popularity":9},
+                  {"id":2,"mediaType":"tv","name":"High","popularity":9},
+                  {"id":3,"mediaType":"person","name":"X"}]}"#,
+            );
+        let p = person(&fake, &config(), 5).unwrap();
+        assert_eq!(p.name, "Jo");
+        assert_eq!(p.also_known_as, vec!["J", "Joey"]);
+        let titles: Vec<_> = p.appearances.iter().map(|m| m.title.as_str()).collect();
+        assert_eq!(titles, ["High", "Low"]);
     }
 
     #[test]

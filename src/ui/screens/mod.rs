@@ -10,6 +10,7 @@ pub mod dashdot;
 pub mod discover;
 pub mod myspeed;
 pub mod online;
+pub mod person;
 pub mod pihole;
 pub mod popular;
 pub mod qbittorrent;
