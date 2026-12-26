@@ -361,7 +361,7 @@ impl Screen for SettingsScreen {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         let x = content().x;
-        widgets::heading(r, x, TOP, "Settings");
+        widgets::app_heading(r, ctx.icons, x, TOP, "settings-outline", "Settings");
         widgets::text(
             r,
             x,

@@ -96,65 +96,82 @@ pub fn posters(
             continue;
         }
         crate::ui::hit(plain, zone, n);
-        let grow = state.grows[n];
-        let by = GROW * grow;
-        let at = Rect::new(
-            plain.x - by,
-            plain.y - by,
-            plain.w + 2. * by,
-            plain.h + 2. * by,
-        );
-        match public_poster(ctx, item.poster) {
-            Some(t) => r.image(t, at, 18., Color::rgb(0xffffff)),
-            None => {
-                widgets::frost(r, at);
-                widgets::fitted(
-                    r,
-                    at.x + 16.,
-                    at.y + at.h / 2. - 16.,
-                    item.title,
-                    BODY,
-                    Weight::Semibold,
-                    TEXT,
-                    at.w - 32.,
-                );
-            }
-        }
-        r.border(at, 18., 2., TEXT.alpha(0.16 + 0.3 * grow));
-        // Kind badge and availability mark.
-        if item.badge {
-            let (label, tint) = if item.series {
-                ("SERIES", Color::rgb(0x8b5cf6))
-            } else {
-                ("MOVIE", Color::rgb(0x3b6cf0))
-            };
-            let bw = r.measure(label, 18., Weight::Semibold) + 24.;
-            let badge = Rect::new(at.x + 12., at.y + 12., bw, 30.);
-            r.rounded(badge, 10., tint.alpha(0.9));
-            widgets::text(
+        poster_card(r, ctx, plain, item, state.grows[n], None);
+    }
+    r.pop_clip();
+}
+
+/// One poster card at `plain` (its resting rectangle), grown by `grow` (0 to 1). `label` fades the
+/// name and year under it in (0 to 1); `None` shows them as the shelves do.
+pub fn poster_card(
+    r: &mut Renderer,
+    ctx: &mut Ctx,
+    plain: Rect,
+    item: &Poster,
+    grow: f32,
+    label: Option<f32>,
+) {
+    let by = GROW * grow;
+    let at = Rect::new(
+        plain.x - by,
+        plain.y - by,
+        plain.w + 2. * by,
+        plain.h + 2. * by,
+    );
+    match public_poster(ctx, item.poster) {
+        Some(t) => r.image(t, at, 18., Color::rgb(0xffffff)),
+        None => {
+            widgets::frost(r, at);
+            widgets::fitted(
                 r,
-                badge.x + 12.,
-                badge.y + 3.,
-                label,
-                18.,
+                at.x + 16.,
+                at.y + at.h / 2. - 16.,
+                item.title,
+                BODY,
                 Weight::Semibold,
                 TEXT,
+                at.w - 32.,
             );
         }
-        let mark = match item.status {
-            5 => Some(("checkmark-outline", Color::rgb(0x22a559))),
-            4 => Some(("checkmark-outline", BLUE)),
-            2 | 3 => Some(("time-outline", Color::rgb(0x6f7cf0))),
-            _ => None,
+    }
+    r.border(at, 18., 2., TEXT.alpha(0.16 + 0.3 * grow));
+    // Kind badge and availability mark.
+    if item.badge {
+        let (label, tint) = if item.series {
+            ("SERIES", Color::rgb(0x8b5cf6))
+        } else {
+            ("MOVIE", Color::rgb(0x3b6cf0))
         };
-        if let Some((icon, color)) = mark {
-            let m = Rect::new(at.right() - 46., at.y + 12., 34., 34.);
-            r.rounded(m, 17., color);
-            ctx.icons
-                .draw(r, icon, Rect::new(m.x + 6., m.y + 6., 22., 22.), TEXT);
-        }
-        // Name and year under the poster.
+        let bw = r.measure(label, 18., Weight::Semibold) + 24.;
+        let badge = Rect::new(at.x + 12., at.y + 12., bw, 30.);
+        r.rounded(badge, 10., tint.alpha(0.9));
+        widgets::text(
+            r,
+            badge.x + 12.,
+            badge.y + 3.,
+            label,
+            18.,
+            Weight::Semibold,
+            TEXT,
+        );
+    }
+    let mark = match item.status {
+        5 => Some(("checkmark-outline", Color::rgb(0x22a559))),
+        4 => Some(("checkmark-outline", BLUE)),
+        2 | 3 => Some(("time-outline", Color::rgb(0x6f7cf0))),
+        _ => None,
+    };
+    if let Some((icon, color)) = mark {
+        let m = Rect::new(at.right() - 46., at.y + 12., 34., 34.);
+        r.rounded(m, 17., color);
+        ctx.icons
+            .draw(r, icon, Rect::new(m.x + 6., m.y + 6., 22., 22.), TEXT);
+    }
+    // Name and year under the poster; `label` is how visible they are (None: always).
+    let shown = label.unwrap_or(1.);
+    if shown > 0.01 {
         let ty = plain.bottom() + GROW + 12.;
+        let fade = label.unwrap_or(0.5 + 0.5 * grow);
         widgets::fitted(
             r,
             plain.x,
@@ -162,7 +179,7 @@ pub fn posters(
             item.title,
             SMALL,
             Weight::Semibold,
-            TEXT.alpha(0.5 + 0.5 * grow),
+            TEXT.alpha(fade),
             POSTER_W,
         );
         widgets::fitted(
@@ -172,11 +189,10 @@ pub fn posters(
             &item.sub,
             20.,
             Weight::Regular,
-            MUTED,
+            MUTED.alpha(label.unwrap_or(1.)),
             POSTER_W,
         );
     }
-    r.pop_clip();
 }
 
 const TINTS: [Color; 6] = [

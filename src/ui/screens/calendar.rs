@@ -202,7 +202,7 @@ impl Screen for Calendar {
             self.focus = 0;
             self.scroll.reset();
         }
-        widgets::heading(r, content().x, TOP, "Calendar");
+        widgets::app_heading(r, ctx.icons, content().x, TOP, "nav-calendar", "Calendar");
         let label = match self.show {
             Show::All => "Episodes and movies · hold OK to filter",
             Show::Episodes => "Episodes only · hold OK to filter",

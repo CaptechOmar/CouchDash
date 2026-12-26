@@ -116,7 +116,7 @@ impl Screen for Myspeed {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, content().x, TOP, "MySpeed");
+        widgets::app_heading(r, ctx.icons, content().x, TOP, "nav-myspeed", "MySpeed");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;

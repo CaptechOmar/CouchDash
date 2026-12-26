@@ -264,7 +264,7 @@ impl Screen for Seerr {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, content().x, TOP, "Seerr");
+            widgets::app_heading(r, ctx.icons, content().x, TOP, "seerr", "Seerr");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }

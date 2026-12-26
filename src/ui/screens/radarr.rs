@@ -471,7 +471,7 @@ impl Screen for Radarr {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, content().x, TOP, "Radarr");
+            widgets::app_heading(r, ctx.icons, content().x, TOP, "film-outline", "Radarr");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }

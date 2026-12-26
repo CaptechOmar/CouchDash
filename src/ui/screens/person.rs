@@ -21,6 +21,12 @@ const LONG: usize = 14;
 const ZONE_BIO: u16 = crate::ui::zone::CONTENT;
 const ZONE_FILTER: u16 = crate::ui::zone::BUTTONS;
 const ZONE_SHELF: u16 = crate::ui::zone::ROWS;
+const GAP: f32 = 28.;
+/// Room under a row of posters while no title shows, and what the focused row adds for its name
+/// and year, as on a Jellyfin library grid.
+const PAD: f32 = 40.;
+const OPEN: f32 = 74.;
+const GROW: f32 = 12.;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Part {
@@ -73,8 +79,11 @@ pub struct PersonScreen {
     expanded: bool,
     filter: Filter,
     column: usize,
-    shelf: shelf::State,
-    shelf_scroll: Scroll,
+    cols: usize,
+    /// How far each row's caption band is open (0 to 1), and how far each poster has grown.
+    bands: Vec<f32>,
+    grows: Vec<f32>,
+    last: Option<std::time::Instant>,
     scroll: Scroll,
     /// Whether the biography runs past its short form (known after drawing).
     long_bio: bool,
@@ -92,8 +101,10 @@ impl PersonScreen {
             expanded: false,
             filter: Filter::All,
             column: 0,
-            shelf: shelf::State::default(),
-            shelf_scroll: Scroll::default(),
+            cols: 6,
+            bands: Vec::new(),
+            grows: Vec::new(),
+            last: None,
             scroll: Scroll::default(),
             long_bio: false,
         }
@@ -154,17 +165,27 @@ impl Screen for PersonScreen {
         let at = parts.iter().position(|p| *p == self.focus).unwrap_or(0);
         match key {
             Key::Back => return Action::Pop,
+            Key::Up if self.focus == Part::Shelf && self.column >= self.cols => {
+                self.column -= self.cols;
+            }
             Key::Up => self.focus = parts[at.saturating_sub(1)],
+            Key::Down if self.focus == Part::Shelf => {
+                let len = self.shown().len();
+                let last_row = len.saturating_sub(1) / self.cols;
+                if self.column / self.cols < last_row {
+                    self.column = (self.column + self.cols).min(len - 1);
+                }
+            }
             Key::Down => self.focus = parts[(at + 1).min(parts.len() - 1)],
             Key::Left => {
-                if self.focus != Part::Shelf || self.column == 0 {
+                if self.focus != Part::Shelf || self.column.is_multiple_of(self.cols) {
                     return Action::FocusRail;
                 }
                 self.column -= 1;
             }
             Key::Right if self.focus == Part::Shelf => {
                 let len = self.shown().len();
-                if self.column + 1 < len {
+                if self.column + 1 < len && !(self.column + 1).is_multiple_of(self.cols) {
                     self.column += 1;
                 }
             }
@@ -189,13 +210,19 @@ impl Screen for PersonScreen {
         let x = content().x;
         let w = content().w;
         let data = self.page.data.clone();
+        let per = ((w + GAP) / (shelf::POSTER_W + GAP)).floor() as usize;
+        self.cols = per.clamp(1, 12);
 
         // Scroll to the focused part, using last frame's layout.
         let (bio_top, bio_h, filter_y, shelf_y) = self.layout(r, data.as_ref());
         let (top, bottom) = match self.focus {
             Part::Bio => (bio_top, bio_top + bio_h),
             Part::Filter => (filter_y, filter_y + 64.),
-            Part::Shelf => (shelf_y, shelf_y + shelf::POSTERS_HEIGHT),
+            Part::Shelf => {
+                let row = self.column / self.cols.max(1);
+                let top = shelf_y + 64. + row as f32 * (shelf::POSTER_H + PAD) + GROW;
+                (top, top + shelf::POSTER_H + OPEN)
+            }
         };
         if self.focus == Part::Filter || self.focus == Part::Bio && bio_top < 300. {
             self.scroll.follow(0., 1., 1080.);
@@ -335,21 +362,13 @@ impl Screen for PersonScreen {
             ink,
         );
 
-        // Appearances.
-        let cards: Vec<Poster> = p
+        // Appearances, as a vertical grid. Only the focused row opens room for names and years.
+        let shown: Vec<&Media> = p
             .appearances
             .iter()
             .filter(|m| self.filter.keeps(m))
-            .map(|m| Poster {
-                poster: m.poster.as_deref(),
-                title: &m.title,
-                sub: format::year_rated(&m.year, &m.certification),
-                series: m.kind == MediaType::Tv,
-                badge: true,
-                status: m.status,
-            })
             .collect();
-        if cards.is_empty() {
+        if shown.is_empty() {
             widgets::text(
                 r,
                 x,
@@ -361,18 +380,76 @@ impl Screen for PersonScreen {
             );
             return;
         }
-        shelf::posters(
+        widgets::text(
             r,
-            ctx,
-            Rect::new(x, shelf_y - off, w, shelf::POSTERS_HEIGHT),
+            x,
+            shelf_y - off,
             "Appearances",
-            &cards,
-            self.column,
-            self.focus == Part::Shelf,
-            &mut self.shelf_scroll,
-            &mut self.shelf,
-            ZONE_SHELF,
+            H2,
+            Weight::Semibold,
+            TEXT,
         );
+        let cols = self.cols;
+        let rows = shown.len().div_ceil(cols);
+        let focus_at = (self.focus == Part::Shelf).then(|| self.column.min(shown.len() - 1));
+        let now = std::time::Instant::now();
+        let dt = self
+            .last
+            .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32());
+        self.last = Some(now);
+        let k = 1. - (-crate::ui::step_dt(dt) * 14.).exp();
+        self.bands.resize(rows, 0.);
+        self.grows.resize(shown.len(), 0.);
+        for (n, band) in self.bands.iter_mut().enumerate() {
+            let goal = f32::from(focus_at.is_some_and(|f| f / cols == n));
+            *band += (goal - *band) * k;
+            if (goal - *band).abs() < 0.003 {
+                *band = goal;
+            } else {
+                crate::ui::busy();
+            }
+        }
+        for (n, grow) in self.grows.iter_mut().enumerate() {
+            let goal = f32::from(focus_at == Some(n));
+            *grow += (goal - *grow) * k;
+            if (goal - *grow).abs() < 0.003 {
+                *grow = goal;
+            } else {
+                crate::ui::busy();
+            }
+        }
+        let gap = ((w - cols as f32 * shelf::POSTER_W) / (cols as f32 - 1.).max(1.)).max(GAP);
+        let mut row_y = shelf_y + 64. + GROW - off;
+        for row in 0..rows {
+            let open = self.bands[row];
+            if row_y < 1100. && row_y + shelf::POSTER_H + OPEN > -40. {
+                // The names show once there is room for them, as native-jelly's grid does.
+                let reveal = ((open - 0.45) / 0.55).clamp(0., 1.);
+                for col in 0..cols {
+                    let n = row * cols + col;
+                    let Some(m) = shown.get(n) else { break };
+                    let plain = Rect::new(
+                        x + col as f32 * (shelf::POSTER_W + gap),
+                        row_y,
+                        shelf::POSTER_W,
+                        shelf::POSTER_H,
+                    );
+                    crate::ui::hit(plain, ZONE_SHELF, n);
+                    let card = Poster {
+                        poster: m.poster.as_deref(),
+                        title: &m.title,
+                        sub: format::year_rated(&m.year, &m.certification),
+                        series: m.kind == MediaType::Tv,
+                        badge: true,
+                        status: m.status,
+                    };
+                    let label =
+                        (focus_at == Some(n)).then_some(reveal * reveal * (3. - 2. * reveal));
+                    shelf::poster_card(r, ctx, plain, &card, self.grows[n], label.or(Some(0.)));
+                }
+            }
+            row_y += shelf::POSTER_H + PAD + OPEN * open;
+        }
     }
 }
 

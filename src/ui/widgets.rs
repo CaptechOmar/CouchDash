@@ -251,6 +251,13 @@ pub fn heading(r: &mut Renderer, x: f32, y: f32, title: &str) {
     text(r, x, y + 16., title, TITLE, Weight::Semibold, TEXT);
 }
 
+/// A page heading with the app's sidebar icon before the title.
+pub fn app_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, title: &str) {
+    r.rounded(Rect::new(x, y, 80., 5.), 2.5, ACCENT);
+    icons.draw(r, icon, Rect::new(x, y + 16., 50., 50.), TEXT);
+    text(r, x + 68., y + 16., title, TITLE, Weight::Semibold, TEXT);
+}
+
 pub fn progress(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
     r.rounded(rect, rect.h / 2., TRACK);
     let w = (rect.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { rect.h } else { 0. });

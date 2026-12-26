@@ -142,7 +142,7 @@ impl Screen for Sites {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, content().x, TOP, "My sites");
+        widgets::app_heading(r, ctx.icons, content().x, TOP, "globe-outline", "My sites");
         widgets::text(
             r,
             content().x,

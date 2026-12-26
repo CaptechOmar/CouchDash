@@ -551,7 +551,7 @@ impl Screen for Sonarr {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, content().x, TOP, "Sonarr");
+            widgets::app_heading(r, ctx.icons, content().x, TOP, "tv-outline", "Sonarr");
             not_set_up(r, ctx, KIND, 220.);
             return;
         }

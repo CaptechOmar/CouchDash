@@ -72,7 +72,7 @@ impl Screen for Dashdot {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, content().x, TOP, "dashdot");
+        widgets::app_heading(r, ctx.icons, content().x, TOP, "nav-dashdot", "dashdot");
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;

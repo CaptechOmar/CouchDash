@@ -291,7 +291,14 @@ impl Screen for Qbittorrent {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        widgets::heading(r, content().x, TOP, "qBittorrent");
+        widgets::app_heading(
+            r,
+            ctx.icons,
+            content().x,
+            TOP,
+            "download-outline",
+            "qBittorrent",
+        );
         if !ctx.configured(KIND) {
             not_set_up(r, ctx, KIND, 220.);
             return;

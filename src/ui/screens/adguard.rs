@@ -155,12 +155,26 @@ impl Screen for Adguard {
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
         if !ctx.configured(KIND) {
-            widgets::heading(r, content().x, TOP, "AdGuard Home");
+            widgets::app_heading(
+                r,
+                ctx.icons,
+                content().x,
+                TOP,
+                "shield-checkmark-outline",
+                "AdGuard Home",
+            );
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
         let Some(o) = self.data.data.clone() else {
-            widgets::heading(r, content().x, TOP, "AdGuard Home");
+            widgets::app_heading(
+                r,
+                ctx.icons,
+                content().x,
+                TOP,
+                "shield-checkmark-outline",
+                "AdGuard Home",
+            );
             widgets::status(
                 r,
                 ctx.icons,
