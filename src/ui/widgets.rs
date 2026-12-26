@@ -258,6 +258,12 @@ pub fn app_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, 
     text(r, x + 68., y + 16., title, TITLE, Weight::Semibold, TEXT);
 }
 
+/// The dashboard's heading: the app logo, large, and its name, with no accent bar.
+pub fn brand_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, title: &str) {
+    icons.draw(r, icon, Rect::new(x, y - 6., 76., 76.), TEXT);
+    text(r, x + 96., y + 14., title, TITLE, Weight::Semibold, TEXT);
+}
+
 pub fn progress(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
     r.rounded(rect, rect.h / 2., TRACK);
     let w = (rect.w * fraction.clamp(0., 1.) as f32).max(if fraction > 0. { rect.h } else { 0. });

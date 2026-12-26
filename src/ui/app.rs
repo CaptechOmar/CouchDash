@@ -650,7 +650,7 @@ impl App {
     }
 }
 
-const RAIL_START: f32 = 38.;
+const RAIL_START: f32 = 30.;
 const RAIL_STEP: f32 = 93.;
 
 /// The side menu. `open` is 0 for the narrow icon strip and 1 for the wide one with labels; in
@@ -676,7 +676,9 @@ fn draw_rail(
     let (step, size) = rail_metrics(items.len());
     if floating {
         // Only as tall as its entries.
-        let height = (RAIL_START + items.len() as f32 * step + 6.).min(1080. - 2. * edge);
+        let pad = RAIL_START - FLOAT_PAD;
+        let height =
+            (2. * pad + (items.len().max(1) - 1) as f32 * step + size).min(1080. - 2. * edge);
         let panel = Rect::new(edge, edge, width - 2. * edge, height);
         widgets::glass(r, panel, 28., 0.5, 0.1, 0.03);
         r.border(panel, 28., 2., TEXT.alpha(0.16));
@@ -727,15 +729,14 @@ fn draw_rail(
         } else {
             MUTED.mix(TEXT, open)
         };
+        // The app logo is drawn larger than the other icons, within the same entry height.
+        let big = if *s == Section::Dashboard { 1.4 } else { 1. };
+        let logo = icon * big;
+        let cx = lerp((RAIL_W - size / 2.) / 2., side + 20.) + icon / 2.;
         ctx.icons.draw(
             r,
             s.icon(),
-            Rect::new(
-                lerp((RAIL_W - size / 2.) / 2., side + 20.),
-                y + (size - icon) / 2.,
-                icon,
-                icon,
-            ),
+            Rect::new(cx - logo / 2., y + (size - logo) / 2., logo, logo),
             color,
         );
         if fade > 0. {
