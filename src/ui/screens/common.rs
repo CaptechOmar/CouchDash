@@ -271,8 +271,8 @@ impl Tabs {
     }
 
     /// Title, optional right-hand summary and the tab row. Returns the content top.
-    pub fn draw(&self, r: &mut Renderer, title: &str) -> f32 {
-        widgets::heading(r, content().x, TOP, title);
+    pub fn draw(&self, r: &mut Renderer, icons: &widgets::Icons, icon: &str, title: &str) -> f32 {
+        widgets::app_heading(r, icons, content().x, TOP, icon, title);
         let labels: Vec<&str> = self.labels.to_vec();
         widgets::tabs(
             r,

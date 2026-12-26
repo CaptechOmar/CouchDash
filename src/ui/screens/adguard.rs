@@ -193,10 +193,17 @@ impl Screen for Adguard {
         r.push_clip(Rect::new(x - 20., 0., w + 40., 1080.));
 
         // Header: the title with the protection switch, then refresh and the period.
-        widgets::heading(r, x, TOP - off, "Protection");
+        widgets::app_heading(
+            r,
+            ctx.icons,
+            x,
+            TOP - off,
+            "shield-checkmark-outline",
+            "Protection",
+        );
         let enabled = o.summary.enabled;
         let tw = r.measure("Protection", TITLE, Weight::Semibold);
-        let switch = Rect::new(x + tw + 36., TOP + 17. - off, 104., 50.);
+        let switch = Rect::new(x + tw + 104., TOP + 17. - off, 104., 50.);
         crate::ui::hit(switch, zone::BUTTONS, 0);
         let focus = self.button == 0;
         r.rounded(

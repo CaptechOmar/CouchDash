@@ -475,7 +475,7 @@ impl Screen for Radarr {
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
-        let top = self.tabs.draw(r, "Radarr");
+        let top = self.tabs.draw(r, ctx.icons, "film-outline", "Radarr");
         if let Some(movies) = self.movies.data.as_deref() {
             stats_strip(r, movies, TOP + 10.);
         }

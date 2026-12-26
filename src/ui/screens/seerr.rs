@@ -268,7 +268,7 @@ impl Screen for Seerr {
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
-        let top = self.tabs.draw(r, "Seerr");
+        let top = self.tabs.draw(r, ctx.icons, "seerr", "Seerr");
         let focused = !self.tabs.focused;
         let area = Rect::new(content().x, top, content().w, 1080. - top - 20.);
         match self.view {

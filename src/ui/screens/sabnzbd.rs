@@ -511,7 +511,9 @@ impl Screen for Sabnzbd {
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
-        let top = self.tabs.draw(r, "SABnzbd");
+        let top = self
+            .tabs
+            .draw(r, ctx.icons, "cloud-download-outline", "SABnzbd");
         let focused = !self.tabs.focused;
         match self.view {
             0 => {

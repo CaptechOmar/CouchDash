@@ -555,7 +555,7 @@ impl Screen for Sonarr {
             not_set_up(r, ctx, KIND, 220.);
             return;
         }
-        let top = self.tabs.draw(r, "Sonarr");
+        let top = self.tabs.draw(r, ctx.icons, "tv-outline", "Sonarr");
         if let Some(all) = self.series.data.as_deref() {
             let episodes: i64 = all.iter().map(|s| s.episodes).sum();
             let files: i64 = all.iter().map(|s| s.episode_files).sum();
