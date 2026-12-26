@@ -279,16 +279,20 @@ impl Rows {
     fn appearance(self) -> usize {
         self.services + 1
     }
-    /// The last row of the list: the services that are switched off.
-    fn more(self) -> usize {
+    /// The pages added to the side menu (My sites).
+    fn sites(self) -> usize {
         self.services + 2
     }
-    fn phone(self) -> usize {
+    /// The last row of the list: the services that are switched off.
+    fn more(self) -> usize {
         self.services + 3
+    }
+    fn phone(self) -> usize {
+        self.services + 4
     }
     /// Beside the phone button: About and the data-source credits.
     fn about(self) -> usize {
-        self.services + 4
+        self.services + 5
     }
 }
 
@@ -343,6 +347,9 @@ impl Screen for SettingsScreen {
                     return Action::Toast("Every service is in use".into());
                 }
                 return Action::Push(Box::new(MoreServices::default()));
+            }
+            Key::Ok if self.focus == rows.sites() => {
+                return Action::Push(Box::new(super::sites::Sites::from_settings()));
             }
             Key::Ok if self.focus == rows.appearance() => {
                 return Action::Push(Box::new(super::appearance::Appearance::new(ctx.settings)));
@@ -536,6 +543,45 @@ impl Screen for SettingsScreen {
                     crate::core::config::SidebarStyle::Floating => "Floating",
                 }
             ),
+            SMALL,
+            Weight::Regular,
+            MUTED,
+            w - 140.,
+        );
+        let sites = Rect::new(
+            x,
+            ROWS_TOP + rows.sites() as f32 * ROW_STEP - shift,
+            w,
+            ROW_STEP - 14.,
+        );
+        crate::ui::hit(sites, crate::ui::zone::CONTENT, rows.sites());
+        widgets::row(r, sites, self.focus == rows.sites());
+        ctx.icons.draw(
+            r,
+            "globe-outline",
+            Rect::new(sites.x + 30., sites.y + 23., 44., 44.),
+            TEXT,
+        );
+        widgets::text(
+            r,
+            sites.x + 100.,
+            sites.y + 8.,
+            "My sites",
+            H2,
+            Weight::Semibold,
+            TEXT,
+        );
+        let count = ctx.settings.sites.len();
+        let summary = if count == 0 {
+            "None added · the page shows in the side menu once you add one".to_owned()
+        } else {
+            format!("{count} added · shown in the side menu")
+        };
+        widgets::fitted(
+            r,
+            sites.x + 100.,
+            sites.y + 50.,
+            &summary,
             SMALL,
             Weight::Regular,
             MUTED,

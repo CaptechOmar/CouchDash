@@ -76,6 +76,9 @@ impl Section {
         Self::ALL
             .into_iter()
             .filter(|s| s.optional_service().is_none_or(|k| settings.get(k).enabled))
+            // My sites has no page of its own to set up: it appears once a site is added
+            // (Settings > My sites).
+            .filter(|s| *s != Self::Sites || !settings.sites.is_empty())
             .collect()
     }
 
@@ -762,6 +765,10 @@ mod tests {
         for kind in ServiceKind::ALL {
             settings.get_mut(kind).enabled = true;
         }
+        settings.sites.push(crate::core::config::Site {
+            name: "Router".into(),
+            url: "http://192.168.1.1".into(),
+        });
         App::new(settings, None, Arc::new(Fake::new()), Icons::empty())
     }
 

@@ -15,8 +15,20 @@ use crate::ui::{
 
 #[derive(Default)]
 pub struct Sites {
+    /// Opened from Settings, so Back returns there rather than to the side menu.
+    from_settings: bool,
     focus: usize,
     scroll: Scroll,
+}
+
+impl Sites {
+    /// The page as Settings opens it: Back returns to Settings.
+    pub fn from_settings() -> Self {
+        Self {
+            from_settings: true,
+            ..Self::default()
+        }
+    }
 }
 
 fn save(ctx: &Ctx, change: impl FnOnce(&mut Vec<Site>)) -> Action {
@@ -91,6 +103,7 @@ impl Screen for Sites {
         let index = self.focus;
         let site = ctx.settings.sites.get(index).cloned();
         match (key, site) {
+            (Key::Back, _) if self.from_settings => Action::Pop,
             (Key::Left | Key::Back, _) => Action::FocusRail,
             (Key::Ok | Key::Menu, None) => {
                 if ctx.settings.sites.len() >= MAX_SITES {
