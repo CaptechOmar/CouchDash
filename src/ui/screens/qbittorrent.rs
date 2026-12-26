@@ -296,7 +296,7 @@ impl Screen for Qbittorrent {
             ctx.icons,
             content().x,
             TOP,
-            "download-outline",
+            "nav-qbittorrent",
             "qBittorrent",
         );
         if !ctx.configured(KIND) {

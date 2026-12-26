@@ -105,7 +105,7 @@ impl Section {
             Self::Adguard => "shield-checkmark-outline",
             Self::Myspeed => "nav-myspeed",
             Self::Dashdot => "nav-dashdot",
-            Self::Qbittorrent => "download-outline",
+            Self::Qbittorrent => "nav-qbittorrent",
             Self::Sites => "globe-outline",
             Self::Sabnzbd => "cloud-download-outline",
             Self::Radarr => "film-outline",

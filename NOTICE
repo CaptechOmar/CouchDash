@@ -17,6 +17,10 @@ This product includes third-party material:
   SIL Open Font License 1.1 (assets/fonts/OFL.txt).
 - Ionicons, Copyright (c) 2015-present Ionic, MIT License
   (assets/ui-icons/LICENSE).
+- The qBittorrent entry icon (assets/nav-qbittorrent.svg, rendered to
+  assets/ui-icons/nav-qbittorrent.png) is a "Download Package" icon supplied by
+  the project owner from SVG Repo (https://www.svgrepo.com). Its licence has
+  not been checked yet; confirm it before a release that ships it.
 
 Data sources and trademarks:
 

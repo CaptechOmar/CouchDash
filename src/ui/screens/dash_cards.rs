@@ -284,7 +284,7 @@ impl Services {
                 self.dashdot.data.is_some(),
             ),
             _ => (
-                "download-outline",
+                "nav-qbittorrent",
                 "From qBittorrent",
                 self.qbittorrent.loading(),
                 self.qbittorrent.error.as_deref(),

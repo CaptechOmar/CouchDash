@@ -253,7 +253,7 @@ fn kind_icon(kind: ServiceKind) -> &'static str {
         ServiceKind::Adguard => "shield-outline",
         ServiceKind::Myspeed => "myspeed",
         ServiceKind::Dashdot => "server-outline",
-        ServiceKind::Qbittorrent => "download-outline",
+        ServiceKind::Qbittorrent => "nav-qbittorrent",
     }
 }
 

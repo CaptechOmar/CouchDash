@@ -252,14 +252,16 @@ impl Screen for Adguard {
             "shield-checkmark-outline",
             "AdGuard Home",
         );
-        let row = TOP + 96. - off;
+        let row = TOP + 124. - off;
         let enabled = o.summary.enabled;
-        let switch = Rect::new(x, row + 7., 104., 50.);
+        widgets::text(r, x, row + 15., "Protection", H2, Weight::Semibold, TEXT);
+        let lw = r.measure("Protection", H2, Weight::Semibold);
+        let switch = Rect::new(x + lw + 28., row + 9.5, 104., 45.);
         crate::ui::hit(switch, zone::BUTTONS, 0);
         let focus = self.button == 0;
         r.rounded(
             switch,
-            25.,
+            22.5,
             if enabled {
                 DASH_GREEN.alpha(0.85)
             } else {
@@ -267,15 +269,15 @@ impl Screen for Adguard {
             },
         );
         let knob = if enabled {
-            switch.right() - 46.
+            switch.right() - 41.
         } else {
             switch.x + 4.
         };
-        r.rounded(Rect::new(knob, switch.y + 4., 42., 42.), 21., TEXT);
+        r.rounded(Rect::new(knob, switch.y + 4., 37., 37.), 18.5, TEXT);
         if focus {
             r.border(
                 Rect::new(switch.x - 5., switch.y - 5., switch.w + 10., switch.h + 10.),
-                30.,
+                27.,
                 3.,
                 TEXT.alpha(0.9),
             );
@@ -344,7 +346,7 @@ impl Screen for Adguard {
         // The four tiles, each with a smooth history, and its caption beneath.
         let gap = 24.;
         let tile_w = (w - 3. * gap) / 4.;
-        let top = 250. - off;
+        let top = 276. - off;
         let blocked_history: Vec<i64> = o.history.iter().map(|h| h.1).collect();
         let query_history: Vec<i64> = o.history.iter().map(|h| h.0).collect();
         let tiles: [Tile; 4] = [
