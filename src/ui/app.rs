@@ -346,17 +346,25 @@ impl App {
     }
 
     pub fn key(&mut self, key: Key) {
-        if self.stack.is_empty()
-            && let Some(focus) = self.rail
-        {
+        if let Some(focus) = self.rail {
             let items = Section::visible(&self.settings);
+            // Opened from a page on top of a section (a movie, an artist): choosing another
+            // section leaves that page, while Right or Back just return to it.
+            let covered = !self.stack.is_empty();
             match key {
                 Key::Up => self.rail = Some(focus.saturating_sub(1)),
                 Key::Down => self.rail = Some((focus + 1).min(items.len() - 1)),
                 Key::Ok | Key::Right => {
-                    self.section = items[focus.min(items.len() - 1)];
+                    let chosen = items[focus.min(items.len() - 1)];
+                    if covered && (key == Key::Right || chosen == self.section) {
+                        self.rail = None;
+                        return;
+                    }
+                    self.stack.clear();
+                    self.section = chosen;
                     self.rail = None;
                 }
+                Key::Back if covered => self.rail = None,
                 Key::Back => {
                     if self.section != Section::Dashboard {
                         self.section = Section::Dashboard;
@@ -558,11 +566,7 @@ impl App {
         };
         *rail_pos = Some(if (goal - at).abs() < 0.002 { goal } else { at });
         // The side menu widens while it has focus, and the page shrinks to make room.
-        let wide = if rail.is_some() && stack.is_empty() {
-            1.
-        } else {
-            0.
-        };
+        let wide = if rail.is_some() { 1. } else { 0. };
         let open = match *rail_open {
             Some(open) => open + (wide - open) * (1. - (-frame.clamp(0., 0.1) * 16.).exp() as f32),
             None => wide,
@@ -579,7 +583,7 @@ impl App {
             ctx.settings.graph_style == crate::core::config::GraphStyle::Smooth,
         );
         let floating = ctx.settings.sidebar_style == crate::core::config::SidebarStyle::Floating;
-        if !stack.is_empty() {
+        if !stack.is_empty() && rail.is_none() {
             draw_rail(r, &ctx, &items, section, at, open, floating);
         }
         // Only the top screen keeps pointer targets, so each draw starts a fresh list.
@@ -595,6 +599,9 @@ impl App {
         for screen in &mut stack[first.unwrap_or(0)..] {
             super::clear_hits();
             screen.draw(r, &mut ctx);
+        }
+        if !stack.is_empty() && rail.is_some() {
+            draw_rail(r, &ctx, &items, section, at, open, floating);
         }
         if stack.is_empty() {
             let (step, _) = rail_metrics(items.len());
@@ -806,6 +813,38 @@ mod tests {
         app.key(Key::Back);
         assert_eq!(app.depth(), 0);
         assert_eq!(app.current(), (Section::Settings, None));
+    }
+
+    #[test]
+    fn the_rail_opens_over_a_page_and_leaves_it_only_when_a_section_is_chosen() {
+        let mut app = app();
+        app.apply(Action::Go(Section::Settings));
+        for _ in 0..6 {
+            app.key(Key::Down);
+        }
+        app.key(Key::Right);
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 1);
+        app.apply(Action::FocusRail);
+        assert_eq!(app.current().1, Some(12));
+        app.key(Key::Back);
+        assert_eq!(
+            (app.depth(), app.current().1),
+            (1, None),
+            "Back returns to the page"
+        );
+        app.apply(Action::FocusRail);
+        app.key(Key::Right);
+        assert_eq!(
+            (app.depth(), app.current().1),
+            (1, None),
+            "Right returns too"
+        );
+        app.apply(Action::FocusRail);
+        app.key(Key::Up);
+        app.key(Key::Ok);
+        assert_eq!(app.depth(), 0, "choosing a section leaves the page");
+        assert_eq!(app.current(), (Section::Sites, None));
     }
 
     #[test]
