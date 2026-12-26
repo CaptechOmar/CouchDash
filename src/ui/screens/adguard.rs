@@ -35,6 +35,20 @@ pub fn status_label(o: &Overview) -> (String, Color) {
     }
 }
 
+/// "Last 24 hours": from AdGuard's own setting, or from the buckets it sent.
+fn period_label(o: &Overview) -> String {
+    if let Some(ms) = o.interval_ms
+        && let Some((label, _)) = adguard::PERIODS.iter().find(|(_, p)| *p == ms)
+    {
+        return (*label).to_owned();
+    }
+    if o.hourly {
+        "Last 24 hours".to_owned()
+    } else {
+        format!("Last {} days", o.history.len())
+    }
+}
+
 /// How long each pause choice lasts, and its label.
 const PAUSES: [(&str, u32); 4] = [
     ("Pause for 30 seconds", 30),
@@ -51,9 +65,11 @@ const PURPLE: Color = Color::rgb(0xb07cf0);
 #[derive(Default)]
 pub struct Adguard {
     data: Loader<Overview>,
-    /// 0 the protection switch, 1 refresh.
+    /// 0 the protection switch, 1 refresh, 2 the statistics period.
     button: usize,
     shown_at: Option<f64>,
+    /// Until this time the statistics are read every couple of seconds.
+    fast_until: f64,
     scroll: widgets::Scroll,
     /// Where the page is scrolled to, and the most it can be.
     view: f32,
@@ -103,6 +119,30 @@ impl Adguard {
         Menu::new("Protection", items)
     }
 
+    /// The pop-up the period button opens.
+    fn period_menu(&self) -> Menu {
+        let now = self.data.data.as_ref().and_then(|o| o.interval_ms);
+        let items = adguard::PERIODS
+            .iter()
+            .map(|(label, ms)| {
+                let ms = *ms;
+                let icon = if now == Some(ms) {
+                    "checkmark-outline"
+                } else {
+                    "time-outline"
+                };
+                Item::new(*label, icon, move |ctx| {
+                    let c = ctx.config(KIND).clone();
+                    ctx.jobs.action("Statistics period changed", move |t| {
+                        adguard::set_period(t, &c, ms)
+                    });
+                    Action::None
+                })
+            })
+            .collect();
+        Menu::new("Statistics period", items)
+    }
+
     fn refresh(&mut self, ctx: &mut Ctx) {
         if ctx.configured(KIND) && !self.data.loading() {
             let c = ctx.config(KIND).clone();
@@ -117,7 +157,13 @@ impl Screen for Adguard {
         if self.data.poll(ctx.jobs) {
             self.shown_at.get_or_insert(ctx.time);
         }
-        if ctx.configured(KIND) && self.data.due(ctx.jobs, ctx.time, 10.) {
+        if ctx.configured(KIND)
+            && self.data.due(
+                ctx.jobs,
+                ctx.time,
+                if ctx.time < self.fast_until { 2. } else { 10. },
+            )
+        {
             let c = ctx.config(KIND).clone();
             self.data
                 .request(ctx.jobs, ctx.time, move |t| adguard::overview(t, &c));
@@ -142,11 +188,16 @@ impl Screen for Adguard {
         match key {
             Key::Left if self.button == 0 => return Action::FocusRail,
             Key::Left => self.button -= 1,
-            Key::Right => self.button = (self.button + 1).min(1),
+            Key::Right => self.button = (self.button + 1).min(2),
             Key::Down => self.view = (self.view + 260.).min(self.max_view),
             Key::Up => self.view = (self.view - 260.).max(0.),
             Key::Back => return Action::FocusRail,
             Key::Ok if self.button == 0 => return Action::Push(Box::new(self.pause_menu())),
+            Key::Ok if self.button == 2 => {
+                // The new period is read back quickly, once it has been chosen.
+                self.fast_until = ctx.time + 30.;
+                return Action::Push(Box::new(self.period_menu()));
+            }
             Key::Ok => self.refresh(ctx),
             _ => {}
         }
@@ -192,18 +243,18 @@ impl Screen for Adguard {
         let (x, w) = (content().x, content().w);
         r.push_clip(Rect::new(x - 20., 0., w + 40., 1080.));
 
-        // Header: the title with the protection switch, then refresh and the period.
+        // Header: the title, and under it the protection switch with refresh and the period.
         widgets::app_heading(
             r,
             ctx.icons,
             x,
             TOP - off,
             "shield-checkmark-outline",
-            "Protection",
+            "AdGuard Home",
         );
+        let row = TOP + 96. - off;
         let enabled = o.summary.enabled;
-        let tw = r.measure("Protection", TITLE, Weight::Semibold);
-        let switch = Rect::new(x + tw + 104., TOP + 17. - off, 104., 50.);
+        let switch = Rect::new(x, row + 7., 104., 50.);
         crate::ui::hit(switch, zone::BUTTONS, 0);
         let focus = self.button == 0;
         r.rounded(
@@ -241,25 +292,25 @@ impl Screen for Adguard {
                 color,
             );
         }
-        let period = if o.hourly {
-            "Last 24 hours".to_owned()
-        } else {
-            format!("Last {} days", o.history.len())
-        };
-        widgets::text_right(
-            r,
-            content().right(),
-            TOP + 24. - off,
-            &period,
-            BODY,
-            Weight::Semibold,
-            TEXT,
-        );
+        let period = period_label(&o);
         let screen = Rect::new(0., 0., 1920., 1080.);
         let art = soft_art(ctx, ambient().as_deref()).map(|t| (t, screen));
+        let pw = r.measure(&period, BODY, Weight::Semibold) + 120.;
+        let chooser = Rect::new(content().right() - pw, row, pw, 64.);
+        glass_button(
+            r,
+            ctx,
+            chooser,
+            "time-outline",
+            &period,
+            self.button == 2,
+            1.,
+            art,
+        );
+        crate::ui::hit(chooser, zone::BUTTONS, 2);
         let label = "Refresh statistics";
         let bw = r.measure(label, BODY, Weight::Semibold) + 120.;
-        let button = Rect::new(content().right() - 240. - bw, TOP + 8. - off, bw, 64.);
+        let button = Rect::new(chooser.x - 20. - bw, row, bw, 64.);
         glass_button(
             r,
             ctx,
@@ -272,7 +323,16 @@ impl Screen for Adguard {
         );
         crate::ui::hit(button, zone::BUTTONS, 1);
         if let Some(error) = &self.data.error {
-            widgets::fitted(r, x, TOP + 92. - off, error, SMALL, Weight::Regular, RED, w);
+            widgets::fitted(
+                r,
+                x,
+                TOP + 170. - off,
+                error,
+                SMALL,
+                Weight::Regular,
+                RED,
+                w,
+            );
         }
 
         let s = &o.summary;
@@ -284,7 +344,7 @@ impl Screen for Adguard {
         // The four tiles, each with a smooth history, and its caption beneath.
         let gap = 24.;
         let tile_w = (w - 3. * gap) / 4.;
-        let top = 150. - off;
+        let top = 250. - off;
         let blocked_history: Vec<i64> = o.history.iter().map(|h| h.1).collect();
         let query_history: Vec<i64> = o.history.iter().map(|h| h.0).collect();
         let tiles: [Tile; 4] = [

@@ -26,6 +26,8 @@ pub struct Summary {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overview {
     pub summary: Summary,
+    /// How long AdGuard keeps statistics, in milliseconds, when it says so.
+    pub interval_ms: Option<u64>,
     /// True when each history bucket is an hour, false when it is a day.
     pub hourly: bool,
     /// (all queries, blocked) per bucket, oldest first.
@@ -117,6 +119,10 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
         .enumerate()
         .map(|(n, q)| (*q, blocks.get(n).copied().unwrap_or(0)))
         .collect();
+    // Older versions have no such setting: the period then stays as the buckets show it.
+    let interval_ms = call(t, c, Method::Get, "/control/stats/config", None)
+        .ok()
+        .and_then(|v| v.get("interval").and_then(Value::as_u64));
     let paused_for = i(&status, "protection_disabled_duration");
     let enabled = status
         .get("protection_enabled")
@@ -136,6 +142,7 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
             resume_in: (!enabled && paused_for > 0).then_some(paused_for),
             version: s(&status, "version").trim_start_matches('v').to_owned(),
         },
+        interval_ms,
         hourly: s(&stats, "time_units") != "days",
         history,
         top_queried: pairs(stats.get("top_queried_domains")),
@@ -152,6 +159,20 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
         threat_history: numbers(stats.get("replaced_safebrowsing")),
         adult_history: numbers(stats.get("replaced_parental")),
     })
+}
+
+/// The statistics periods AdGuard Home offers, with their lengths in milliseconds.
+pub const PERIODS: [(&str, u64); 4] = [
+    ("Last 6 hours", 6 * 3_600_000),
+    ("Last 24 hours", 24 * 3_600_000),
+    ("Last 7 days", 7 * 86_400_000),
+    ("Last 30 days", 30 * 86_400_000),
+];
+
+/// Changes how long AdGuard Home keeps (and so shows) statistics.
+pub fn set_period(t: &dyn Transport, c: &ServiceConfig, interval_ms: u64) -> ApiResult<()> {
+    let body = json!({ "interval": interval_ms });
+    call(t, c, Method::Put, "/control/stats/config", Some(&body)).map(|_| ())
 }
 
 /// Turns protection on, or off for `seconds` (None: until turned back on).
@@ -172,6 +193,13 @@ pub fn set_protection(
 mod tests {
     use super::*;
     use crate::domain::api::fake::{Fake, config};
+
+    #[test]
+    fn the_period_is_sent_in_milliseconds() {
+        let fake = Fake::new().on(Method::Put, "/control/stats/config", 200, "");
+        set_period(&fake, &config(), PERIODS[3].1).unwrap();
+        assert_eq!(PERIODS[3].1, 2_592_000_000);
+    }
 
     #[test]
     fn reads_status_and_statistics() {
