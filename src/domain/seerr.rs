@@ -409,11 +409,23 @@ pub const NETWORKS: &[(i64, &str)] = &[
 
 /// Titles from any Seerr discover path (a genre, studio or network), first page.
 pub fn browse(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Vec<Media>> {
-    // A collection is a single list that takes no page.
+    browse_page(t, c, path, 1)
+}
+
+/// Page `page` (from 1) of a discover path. A collection is a single list and has no more pages.
+pub fn browse_page(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    path: &str,
+    page: u32,
+) -> ApiResult<Vec<Media>> {
+    if path.starts_with("/collection") && page > 1 {
+        return Ok(Vec::new());
+    }
     let query = if path.starts_with("/collection") {
-        ""
+        String::new()
     } else {
-        "?page=1"
+        format!("?page={page}")
     };
     let json = get(t, c, &format!("{path}{query}"))?;
     // A collection lists its films under `parts`.
@@ -560,6 +572,8 @@ pub struct PersonPage {
     pub also_known_as: Vec<String>,
     pub biography: String,
     pub appearances: Vec<Media>,
+    /// The character played in each of `appearances`, in the same order (empty when unknown).
+    pub roles: Vec<String>,
 }
 
 /// A person's details and their films and shows, most popular first.
@@ -568,6 +582,7 @@ pub fn person(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<Person
     // The credits are a nice extra: a failure still leaves the page worth showing.
     let credits = get(t, c, &format!("/person/{id}/combined_credits")).unwrap_or(Value::Null);
     let mut appearances: Vec<Media> = Vec::new();
+    let mut roles: Vec<String> = Vec::new();
     let mut seen = Vec::new();
     let mut cast: Vec<&Value> = list(credits.get("cast").unwrap_or(&Value::Null))
         .iter()
@@ -581,6 +596,7 @@ pub fn person(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<Person
             continue;
         }
         seen.push((media.kind, media.tmdb_id));
+        roles.push(s(entry, "character"));
         appearances.push(media);
     }
     Ok(PersonPage {
@@ -595,6 +611,7 @@ pub fn person(t: &dyn Transport, c: &ServiceConfig, id: i64) -> ApiResult<Person
             .collect(),
         biography: s(&json, "biography"),
         appearances,
+        roles,
     })
 }
 
@@ -1336,7 +1353,7 @@ mod tests {
                 "/api/v1/person/5/combined_credits",
                 200,
                 r#"{"cast":[
-                  {"id":1,"mediaType":"movie","title":"Low","popularity":1},
+                  {"id":1,"mediaType":"movie","title":"Low","popularity":1,"character":"Ann"},
                   {"id":2,"mediaType":"tv","name":"High","popularity":9},
                   {"id":2,"mediaType":"tv","name":"High","popularity":9},
                   {"id":3,"mediaType":"person","name":"X"}]}"#,
@@ -1346,6 +1363,7 @@ mod tests {
         assert_eq!(p.also_known_as, vec!["J", "Joey"]);
         let titles: Vec<_> = p.appearances.iter().map(|m| m.title.as_str()).collect();
         assert_eq!(titles, ["High", "Low"]);
+        assert_eq!(p.roles, ["", "Ann"]);
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod dash_cards;
 pub mod dashboard;
 pub mod dashdot;
 pub mod discover;
+pub mod grid;
 pub mod myspeed;
 pub mod online;
 pub mod person;

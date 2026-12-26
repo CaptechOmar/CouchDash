@@ -4,6 +4,7 @@ use super::common::{
     TabEvent, Tabs, Tile, list, list_move, not_set_up, not_set_up_key, poster_grid, public_poster,
     synopsis,
 };
+use super::shelf::Poster;
 use crate::core::config::ServiceKind;
 use crate::domain::seerr::{self, Filter, Issue, Media, MediaType, Request, availability_label};
 use crate::graphics::renderer::{Rect, Renderer, Weight};
@@ -485,6 +486,12 @@ pub struct SearchResults {
     focus: usize,
     scroll: Scroll,
     started: bool,
+    /// A browsed list grows page by page as focus nears its end.
+    grid: super::grid::Grid,
+    items: Vec<Media>,
+    page: u32,
+    finished: bool,
+    next: Loader<Vec<Media>>,
 }
 
 impl SearchResults {
@@ -503,7 +510,64 @@ impl SearchResults {
             focus: 0,
             scroll: Scroll::default(),
             started: false,
+            grid: super::grid::Grid::default(),
+            items: Vec::new(),
+            page: 1,
+            finished: false,
+            next: Loader::default(),
         }
+    }
+}
+
+impl SearchResults {
+    /// A browsed list: the grid with names under the focused row, scrolling down the page.
+    fn draw_browse(&mut self, r: &mut Renderer, ctx: &mut Ctx, title: &str) {
+        let x = content().x;
+        const FIRST: f32 = 236.;
+        self.grid.fit(content().w);
+        let focus = self.focus.min(self.items.len().saturating_sub(1));
+        let (top, bottom) = super::grid::Grid::span(FIRST, focus / self.grid.cols);
+        self.scroll.follow(top - 40., bottom + 20., 1080.);
+        self.scroll.step();
+        let off = self.scroll.offset;
+        widgets::heading(r, x, TOP - off, title);
+        if self.items.is_empty() {
+            if widgets::status(
+                r,
+                ctx.icons,
+                x,
+                220.,
+                self.results.loading(),
+                self.results.error.as_deref(),
+                self.results.data.is_some(),
+            ) {
+                return;
+            }
+            widgets::empty(r, ctx.icons, x, 220., "search-outline", "Nothing found");
+            return;
+        }
+        let cards: Vec<Poster> = self
+            .items
+            .iter()
+            .map(|m| Poster {
+                poster: m.poster.as_deref(),
+                title: &m.title,
+                sub: format::year_rated(&m.year, &m.certification),
+                series: m.kind == MediaType::Tv,
+                badge: true,
+                status: m.status,
+            })
+            .collect();
+        self.grid.draw(
+            r,
+            ctx,
+            x,
+            content().w,
+            FIRST - off,
+            &cards,
+            Some(focus),
+            crate::ui::zone::CONTENT,
+        );
     }
 }
 
@@ -518,6 +582,43 @@ impl Screen for SearchResults {
 
     fn update(&mut self, ctx: &mut Ctx) {
         self.results.poll(ctx.jobs);
+        if let Some((_, path)) = &self.browse {
+            if self.items.is_empty()
+                && let Some(first) = &self.results.data
+            {
+                self.items = first.clone();
+                self.finished = first.is_empty();
+            }
+            if self.next.poll(ctx.jobs) {
+                let more = self.next.data.take().unwrap_or_default();
+                let before = self.items.len();
+                for m in more {
+                    if !self
+                        .items
+                        .iter()
+                        .any(|i| i.kind == m.kind && i.tmdb_id == m.tmdb_id)
+                    {
+                        self.items.push(m);
+                    }
+                }
+                self.finished = self.items.len() == before;
+                self.page += 1;
+            }
+            // Read the next page once focus is within a couple of rows of the end.
+            let cols = self.grid.cols.max(1);
+            let near_end = self.focus / cols + 3 >= self.items.len().div_ceil(cols);
+            if self.started
+                && !self.items.is_empty()
+                && near_end
+                && !self.finished
+                && !self.next.loading()
+            {
+                let (c, path, page) = (ctx.config(KIND).clone(), path.clone(), self.page + 1);
+                self.next.request(ctx.jobs, ctx.time, move |t| {
+                    seerr::browse_page(t, &c, &path, page)
+                });
+            }
+        }
         if !self.started {
             self.started = true;
             let (c, q) = (ctx.config(KIND).clone(), self.query.clone());
@@ -531,6 +632,21 @@ impl Screen for SearchResults {
     }
 
     fn key(&mut self, key: Key, _ctx: &mut Ctx) -> Action {
+        if self.browse.is_some() {
+            if key == Key::Back {
+                return Action::Pop;
+            }
+            if let Some(next) = self.grid.step(self.focus, self.items.len(), key) {
+                self.focus = next;
+            } else if key == Key::Left {
+                return Action::FocusRail;
+            } else if key == Key::Ok
+                && let Some(media) = self.items.get(self.focus)
+            {
+                return Action::Push(Box::new(MediaDetail::new(media.clone())));
+            }
+            return Action::None;
+        }
         let items = self.results.data.as_deref().unwrap_or(&[]);
         let columns = ((content().w + 36.) / (POSTER_W + 36.)).floor() as usize;
         if key == Key::Back {
@@ -547,6 +663,9 @@ impl Screen for SearchResults {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
+        if let Some((title, _)) = &self.browse {
+            return self.draw_browse(r, ctx, &title.clone());
+        }
         match &self.browse {
             Some((title, _)) => widgets::heading(r, content().x, TOP, title),
             None => {

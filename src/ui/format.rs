@@ -121,9 +121,27 @@ pub fn year_rated(year: impl std::fmt::Display, rating: &str) -> String {
     }
 }
 
+/// "2009 as Logan": a year and the character played (either may be missing).
+pub fn year_as(year: impl std::fmt::Display, role: &str) -> String {
+    let year = year.to_string();
+    let year = if year == "0" { String::new() } else { year };
+    match (year.is_empty(), role.trim().is_empty()) {
+        (_, true) => year,
+        (true, false) => format!("as {}", role.trim()),
+        (false, false) => format!("{year} as {}", role.trim()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn years_and_roles_join() {
+        assert_eq!(year_as("2009", "Logan"), "2009 as Logan");
+        assert_eq!(year_as("0", "Logan"), "as Logan");
+        assert_eq!(year_as("2009", " "), "2009");
+    }
     use time::macros::datetime;
 
     #[test]
