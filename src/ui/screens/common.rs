@@ -153,6 +153,17 @@ pub fn public_poster(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
         .get(ctx.jobs, &key, || Some(Source::Tmdb(url, proxy)))
 }
 
+/// A company or network logo, white, from TMDB.
+pub fn public_logo(ctx: &mut Ctx, url: Option<&str>) -> Option<Texture> {
+    let url = url?.to_owned();
+    let proxy = ctx
+        .configured(ServiceKind::Seerr)
+        .then(|| ctx.config(ServiceKind::Seerr).clone());
+    let key = format!("logo:{url}");
+    ctx.images
+        .get(ctx.jobs, &key, || Some(Source::TmdbLogo(url, proxy)))
+}
+
 /// The line under an Add page's heading. Lookups by ID (`tmdb:…`, `tvdb:…`, used when a title
 /// is opened from a dashboard row) show the title found instead of the raw ID.
 pub fn lookup_caption(term: &str, first: Option<&str>) -> String {

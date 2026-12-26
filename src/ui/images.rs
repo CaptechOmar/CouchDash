@@ -12,6 +12,9 @@ pub enum Source {
     /// A TMDB image URL, fetched through Seerr's image proxy when Seerr offers one, else
     /// from TMDB directly. Either way it is only kept in memory.
     Tmdb(String, Option<ServiceConfig>),
+    /// A TMDB company or network logo: drawn all white wherever it is see-through, so dark
+    /// logos show on the dark page, as on Seerr's own site.
+    TmdbLogo(String, Option<ServiceConfig>),
     /// Artwork from TVmaze or AniList (the transport only allows those hosts).
     Public(String),
 }
@@ -74,6 +77,16 @@ fn decode(bytes: &[u8], max_width: u32, soften: bool) -> Result<Decoded, String>
         rgba: rgba.into_raw(),
         edge,
     })
+}
+
+/// Turns every colour white, keeping the see-through shape, when the picture has any transparency.
+fn whiten(rgba: &mut [u8]) {
+    if rgba.chunks_exact(4).all(|p| p[3] == 255) {
+        return;
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        p[..3].fill(255);
+    }
 }
 
 /// Average colour of the left third of an RGBA picture, sampled sparsely.
@@ -164,6 +177,7 @@ impl Images {
             };
         }
         let source = source()?;
+        let logo = matches!(source, Source::TmdbLogo(..));
         // Backdrops are wide and drawn large; posters are small.
         let width = match &source {
             _ if soft => 48,
@@ -173,10 +187,16 @@ impl Images {
         let ticket = jobs.spawn_image(move |t| {
             let bytes = match source {
                 Source::Service(config, path) => get_bytes(t, &config, &path, KeyAuth::Header)?,
-                Source::Tmdb(url, proxy) => tmdb(t, &url, proxy.as_ref())?,
+                Source::Tmdb(url, proxy) | Source::TmdbLogo(url, proxy) => {
+                    tmdb(t, &url, proxy.as_ref())?
+                }
                 Source::Public(url) => t.fetch_public(&url).map_err(|e| e.to_string())?,
             };
-            decode(&bytes, width, soft)
+            let mut decoded = decode(&bytes, width, soft)?;
+            if logo {
+                whiten(&mut decoded.rgba);
+            }
+            Ok(decoded)
         });
         self.slots
             .insert(key.to_owned(), (Slot::Loading(ticket), self.frame));

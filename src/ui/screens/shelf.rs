@@ -204,13 +204,22 @@ const TINTS: [Color; 6] = [
     Color::rgb(0xd1559b),
 ];
 
+/// One tile of a genre, studio or network row.
+pub struct Tile<'a> {
+    pub label: &'a str,
+    /// A backdrop for a genre card, or the logo of a studio or network.
+    pub image: Option<&'a str>,
+    pub logo: bool,
+}
+
 /// A row of named tiles (genres, studios, networks).
 #[allow(clippy::too_many_arguments)]
 pub fn tiles(
     r: &mut Renderer,
+    ctx: &mut Ctx,
     rect: Rect,
     title: &str,
-    labels: &[&str],
+    items: &[Tile],
     column: usize,
     focused: bool,
     scroll: &mut widgets::Scroll,
@@ -219,8 +228,8 @@ pub fn tiles(
 ) {
     widgets::text(r, rect.x, rect.y, title, H2, Weight::Semibold, TEXT);
     let row = Rect::new(rect.x, rect.y + 64. + GROW, rect.w, TILE_H);
-    let column = column.min(labels.len().saturating_sub(1));
-    state.ease(labels.len(), column, focused);
+    let column = column.min(items.len().saturating_sub(1));
+    state.ease(items.len(), column, focused);
     let step = TILE_W + GAP;
     scroll.follow(
         column as f32 * step - GROW,
@@ -234,7 +243,8 @@ pub fn tiles(
         row.w + 40.,
         TILES_HEIGHT,
     ));
-    for (n, label) in labels.iter().enumerate() {
+    for (n, tile) in items.iter().enumerate() {
+        let label = tile.label;
         let plain = Rect::new(
             row.x + n as f32 * step - scroll.offset,
             row.y,
@@ -253,20 +263,46 @@ pub fn tiles(
             plain.w + 2. * by,
             plain.h + 2. * by,
         );
-        widgets::frost(r, at);
-        r.rounded(at, RADIUS, TINTS[n % TINTS.len()].alpha(0.28));
+        let tint = TINTS[n % TINTS.len()];
+        let art = if tile.logo {
+            super::common::public_logo(ctx, tile.image)
+        } else {
+            public_poster(ctx, tile.image)
+        };
+        match art {
+            // A studio or network: its logo, white, on the frosted tile.
+            Some(logo) if tile.logo => {
+                widgets::frost(r, at);
+                let room = (at.w - 120., at.h - 56.);
+                let k = (room.0 / logo.width as f32).min(room.1 / logo.height as f32);
+                let (lw, lh) = (logo.width as f32 * k, logo.height as f32 * k);
+                let spot = Rect::new(at.x + (at.w - lw) / 2., at.y + (at.h - lh) / 2., lw, lh);
+                r.image(logo, spot, 0., TEXT.alpha(0.92));
+            }
+            // A genre: a backdrop under the genre's colour, with the name over it.
+            Some(picture) => {
+                r.image(picture, at, RADIUS, Color::rgb(0xffffff));
+                r.rounded(at, RADIUS, tint.alpha(0.62));
+            }
+            None => {
+                widgets::frost(r, at);
+                r.rounded(at, RADIUS, tint.alpha(0.28));
+            }
+        }
         r.border(at, RADIUS, 2., TEXT.alpha(0.16 + 0.3 * grow));
-        let w = r.measure(label, H2, Weight::Semibold).min(at.w - 40.);
-        widgets::fitted(
-            r,
-            at.x + (at.w - w) / 2.,
-            at.y + at.h / 2. - 20.,
-            label,
-            H2,
-            Weight::Semibold,
-            TEXT,
-            at.w - 40.,
-        );
+        if !tile.logo || art.is_none() {
+            let w = r.measure(label, H2, Weight::Semibold).min(at.w - 40.);
+            widgets::fitted(
+                r,
+                at.x + (at.w - w) / 2.,
+                at.y + at.h / 2. - 20.,
+                label,
+                H2,
+                Weight::Semibold,
+                TEXT,
+                at.w - 40.,
+            );
+        }
     }
     r.pop_clip();
 }

@@ -60,6 +60,9 @@ const PAUSES: [(&str, u32); 4] = [
 /// A header tile: value, share, caption, colour and history.
 type Tile<'a> = (String, Option<String>, &'a str, Color, &'a Vec<i64>);
 
+/// The size of the Protection label: as tall as the switch beside it.
+const PROTECTION: f32 = 46.;
+
 const PURPLE: Color = Color::rgb(0xb07cf0);
 
 #[derive(Default)]
@@ -254,9 +257,17 @@ impl Screen for Adguard {
         );
         let row = TOP + 124. - off;
         let enabled = o.summary.enabled;
-        widgets::text(r, x, row + 15., "Protection", H2, Weight::Semibold, TEXT);
-        let lw = r.measure("Protection", H2 * 1.15, Weight::Semibold);
-        let switch = Rect::new(x + lw + 28., row + 12., 94., 40.);
+        widgets::text(
+            r,
+            x,
+            row + 32. - PROTECTION * 0.62,
+            "Protection",
+            PROTECTION,
+            Weight::Semibold,
+            TEXT,
+        );
+        let lw = r.measure("Protection", PROTECTION, Weight::Semibold);
+        let switch = Rect::new(x + lw + 14., row + 12., 94., 40.);
         crate::ui::hit(switch, zone::BUTTONS, 0);
         let focus = self.button == 0;
         r.rounded(

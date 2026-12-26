@@ -27,7 +27,9 @@ pub enum Outcome {
 pub struct Discover {
     sections: Loader<Vec<Section>>,
     media: [Loader<Vec<Media>>; SLOTS],
-    genres: [Loader<Vec<(i64, String)>>; 2],
+    genres: [Loader<Vec<seerr::Genre>>; 2],
+    /// Logos of the studios and of the networks.
+    logos: [Loader<Vec<Option<String>>>; 2],
     requests: Loader<Vec<Request>>,
     recent: recent::State,
     shelves: [shelf::State; SLOTS],
@@ -91,7 +93,10 @@ impl Discover {
         for loader in &mut self.media {
             loader.poll(ctx.jobs);
         }
-        for loader in &mut self.genres {
+        for loader in self.genres.iter_mut() {
+            loader.poll(ctx.jobs);
+        }
+        for loader in self.logos.iter_mut() {
             loader.poll(ctx.jobs);
         }
         // Only the sections near the one in view are loaded.
@@ -120,7 +125,13 @@ impl Discover {
                         self.genres[i].request(jobs, time, move |t| seerr::genres(t, &c, kind));
                     }
                 }
-                Section::Studios | Section::Networks => {}
+                Section::Studios | Section::Networks => {
+                    let studios = section == Section::Studios;
+                    let loader = &mut self.logos[usize::from(!studios)];
+                    if loader.due(jobs, time, 86_400.) {
+                        loader.request(jobs, time, move |t| seerr::logos(t, &c, studios));
+                    }
+                }
                 _ => {
                     let loader = &mut self.media[slot(section)];
                     if loader.due(jobs, time, 900.) {
@@ -172,14 +183,16 @@ impl Discover {
                 self.requests.data.as_ref()?.get(index)?,
             ))),
             Section::MovieGenres => {
-                let (id, name) = self.genres[0].data.as_ref()?.get(index)?;
+                let g = self.genres[0].data.as_ref()?.get(index)?;
+                let (id, name) = (g.id, &g.name);
                 browse(
                     format!("{name} movies"),
                     format!("/discover/movies/genre/{id}"),
                 )
             }
             Section::TvGenres => {
-                let (id, name) = self.genres[1].data.as_ref()?.get(index)?;
+                let g = self.genres[1].data.as_ref()?.get(index)?;
+                let (id, name) = (g.id, &g.name);
                 browse(format!("{name} series"), format!("/discover/tv/genre/{id}"))
             }
             Section::Studios => {
@@ -261,12 +274,20 @@ impl Discover {
                     let loader = &self.genres[usize::from(section == Section::TvGenres)];
                     match loader.data.as_deref() {
                         Some(items) if !items.is_empty() => {
-                            let labels: Vec<&str> = items.iter().map(|g| g.1.as_str()).collect();
+                            let tiles: Vec<shelf::Tile> = items
+                                .iter()
+                                .map(|g| shelf::Tile {
+                                    label: &g.name,
+                                    image: g.image.as_deref(),
+                                    logo: false,
+                                })
+                                .collect();
                             shelf::tiles(
                                 r,
+                                ctx,
                                 rect,
                                 section.title(),
-                                &labels,
+                                &tiles,
                                 column,
                                 here,
                                 scroll,
@@ -286,16 +307,28 @@ impl Discover {
                     }
                 }
                 Section::Studios | Section::Networks => {
-                    let items: Vec<&str> = if section == Section::Studios {
+                    let studios = section == Section::Studios;
+                    let names: Vec<&str> = if studios {
                         seerr::STUDIOS.iter().map(|s| s.1).collect()
                     } else {
                         seerr::NETWORKS.iter().map(|s| s.1).collect()
                     };
+                    let logos = self.logos[usize::from(!studios)].data.as_deref();
+                    let tiles: Vec<shelf::Tile> = names
+                        .iter()
+                        .enumerate()
+                        .map(|(n, name)| shelf::Tile {
+                            label: name,
+                            image: logos.and_then(|l| l.get(n)).and_then(|l| l.as_deref()),
+                            logo: true,
+                        })
+                        .collect();
                     shelf::tiles(
                         r,
+                        ctx,
                         rect,
                         section.title(),
-                        &items,
+                        &tiles,
                         column,
                         here,
                         scroll,

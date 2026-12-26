@@ -411,7 +411,8 @@ function seerr(url) {
   if (p === '/settings/discover') return [4, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12].map((type, order) => ({ id: type, type, enabled: type !== 3, order }));
   if (p === '/genres/movie' || p === '/genres/tv') return ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Drama'].map((name, i) => ({ id: 10 + i, name }));
   if (p === '/media') return { results: Array.from({ length: 6 }, (_, i) => ({ tmdbId: 9000 + i, mediaType: i % 2 ? 'tv' : 'movie', status: 5 })) };
-  if (p.startsWith('/discover/movies/genre/') || p.startsWith('/discover/movies/studio/') || p.startsWith('/discover/tv/genre/') || p.startsWith('/discover/tv/network/')) return { results: Array.from({ length: 12 }, (_, i) => seerrMedia(i, p.includes('/tv/') ? 'tv' : 'movie')) };
+  if (p === '/discover/genreslider/movie' || p === '/discover/genreslider/tv') return ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Drama'].map((name, i) => ({ id: 10 + i, name, backdrops: [`/mock-${i + 1}.png`] }));
+  if (p.startsWith('/discover/movies/genre/') || p.startsWith('/discover/movies/studio/') || p.startsWith('/discover/tv/genre/') || p.startsWith('/discover/tv/network/')) return { results: Array.from({ length: 12 }, (_, i) => seerrMedia(i, p.includes('/tv/') ? 'tv' : 'movie')), studio: { logoPath: '/mock-3.png' }, network: { logoPath: '/mock-4.png' } };
   if (p === '/request') {
     return {
       results: Array.from({ length: 5 }, (_, i) => ({

@@ -282,18 +282,67 @@ pub fn watchlist_media(t: &dyn Transport, c: &ServiceConfig, take: usize) -> Api
         .collect())
 }
 
-/// Genres as (id, name).
-pub fn genres(
-    t: &dyn Transport,
-    c: &ServiceConfig,
-    kind: MediaType,
-) -> ApiResult<Vec<(i64, String)>> {
-    let json = get(t, c, &format!("/genres/{}", kind.key()))?;
+/// A genre card: its name and one backdrop from a title in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Genre {
+    pub id: i64,
+    pub name: String,
+    pub image: Option<String>,
+}
+
+/// Genres with the backdrops Seerr shows on its cards. If Seerr's slider is unavailable, the
+/// plain genre list is used and the cards have no picture.
+pub fn genres(t: &dyn Transport, c: &ServiceConfig, kind: MediaType) -> ApiResult<Vec<Genre>> {
+    let slider = get(t, c, &format!("/discover/genreslider/{}", kind.key()));
+    let json = match slider {
+        Ok(json) if !list(&json).is_empty() => json,
+        _ => get(t, c, &format!("/genres/{}", kind.key()))?,
+    };
     Ok(list(&json)
         .iter()
-        .map(|g| (i(g, "id"), s(g, "name")))
-        .filter(|(id, name)| *id > 0 && !name.is_empty())
+        .map(|g| Genre {
+            id: i(g, "id"),
+            name: s(g, "name"),
+            image: g
+                .get("backdrops")
+                .map(list)
+                .and_then(|b| b.first())
+                .and_then(Value::as_str)
+                .and_then(backdrop_url),
+        })
+        .filter(|g| g.id > 0 && !g.name.is_empty())
         .collect())
+}
+
+/// The logo URL of each studio (`studios` true) or network in the lists above, in order; `None`
+/// where Seerr has none or does not answer.
+pub fn logos(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    studios: bool,
+) -> ApiResult<Vec<Option<String>>> {
+    let ids: Vec<i64> = if studios {
+        STUDIOS.iter().map(|s| s.0).collect()
+    } else {
+        NETWORKS.iter().map(|s| s.0).collect()
+    };
+    let mut out = Vec::new();
+    for id in ids {
+        let path = if studios {
+            format!("/discover/movies/studio/{id}")
+        } else {
+            format!("/discover/tv/network/{id}")
+        };
+        let logo = get(t, c, &path).ok().and_then(|json| {
+            let owner = json.get(if studios { "studio" } else { "network" })?;
+            poster_url(&s(owner, "logoPath"))
+        });
+        out.push(logo);
+    }
+    if out.iter().all(Option::is_none) {
+        return Err("Seerr sent no logos".into());
+    }
+    Ok(out)
 }
 
 /// Film studios Seerr offers, as TMDB company ids.
@@ -1216,9 +1265,20 @@ mod tests {
                 200,
                 r#"{"results":[{"id":1,"title":"A","releaseDate":"2020-01-01"}]}"#,
             );
+        // Without Seerr's slider the plain list is used, and the cards have no picture.
+        let plain = genres(&fake, &config(), MediaType::Movie).unwrap();
+        assert_eq!((plain[0].id, plain[0].name.as_str()), (28, "Action"));
+        assert_eq!(plain[0].image, None);
+        let fake = fake.on(
+            Method::Get,
+            "/api/v1/discover/genreslider/movie",
+            200,
+            r#"[{"id":28,"name":"Action","backdrops":["/a.jpg","/b.jpg"]}]"#,
+        );
+        let cards = genres(&fake, &config(), MediaType::Movie).unwrap();
         assert_eq!(
-            genres(&fake, &config(), MediaType::Movie).unwrap()[0],
-            (28, "Action".into())
+            cards[0].image.as_deref(),
+            Some("https://image.tmdb.org/t/p/w780/a.jpg")
         );
         let items = browse(&fake, &config(), "/discover/movies/genre/28").unwrap();
         assert_eq!(items[0].title, "A");
