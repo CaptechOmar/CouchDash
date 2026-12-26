@@ -699,7 +699,7 @@ fn draw_rail(
         let pad = RAIL_START - FLOAT_PAD;
         let height =
             (2. * pad + (items.len().max(1) - 1) as f32 * step + size).min(1080. - 2. * edge);
-        let panel = Rect::new(edge, edge, width - 2. * edge, height);
+        let panel = Rect::new(edge, start - pad, width - 2. * edge, height);
         widgets::glass(r, panel, 28., 0.5, 0.1, 0.03);
         r.border(panel, 28., 2., TEXT.alpha(0.16));
     } else {
@@ -756,7 +756,7 @@ fn draw_rail(
         ctx.icons.draw_centred(
             r,
             s.icon(),
-            Rect::new(cx - logo / 2., y + (size - logo) / 2., logo, logo),
+            Rect::new(cx - logo / 2., y + (size - logo) / 2. - 2., logo, logo),
             color,
         );
         if fade > 0. {

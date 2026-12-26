@@ -296,7 +296,7 @@ pub fn app_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, 
 /// The dashboard's heading: the app logo, large, and its name, with no accent bar.
 pub fn brand_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, title: &str) {
     icons.draw(r, icon, Rect::new(x, y - 14., 92., 92.), TEXT);
-    text(r, x + 86., y + 14., title, TITLE, Weight::Semibold, TEXT);
+    text(r, x + 86., y + 4., title, TITLE, Weight::Semibold, TEXT);
 }
 
 pub fn progress(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {
