@@ -153,16 +153,18 @@ impl Screen for PersonScreen {
         let at = parts.iter().position(|p| *p == self.focus).unwrap_or(0);
         match key {
             Key::Back => return Action::Pop,
-            Key::Up | Key::Down | Key::Left | Key::Right
-                if self.focus == Part::Shelf
-                    && let Some(next) = self.grid.step(self.column, self.shown().len(), key) =>
-            {
-                self.column = next;
+            Key::Up | Key::Down | Key::Left | Key::Right if self.focus == Part::Shelf => {
+                let len = self.shown().len();
+                if let Some(next) = self.grid.step(self.column, len, key) {
+                    self.column = next;
+                } else if key == Key::Up {
+                    self.focus = parts[at.saturating_sub(1)];
+                } else if key == Key::Left {
+                    return Action::FocusRail;
+                }
             }
             Key::Up => self.focus = parts[at.saturating_sub(1)],
-            Key::Down if self.focus != Part::Shelf => {
-                self.focus = parts[(at + 1).min(parts.len() - 1)];
-            }
+            Key::Down => self.focus = parts[(at + 1).min(parts.len() - 1)],
             Key::Left => return Action::FocusRail,
             Key::Ok => match self.focus {
                 Part::Bio => self.expanded = !self.expanded,
