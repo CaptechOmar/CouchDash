@@ -1074,6 +1074,14 @@ impl Screen for Dashboard {
                 .and_then(|(t, _)| popular::backdrop_of(t).map(str::to_owned));
             self.pop.background(r, ctx, url.as_deref());
         }
+        widgets::app_heading(
+            r,
+            ctx.icons,
+            content().x,
+            TOP - self.scroll.offset,
+            "app",
+            "CouchDash",
+        );
         let now = format::now();
         let clock = format!(
             "{} {}  {:02}:{:02}",

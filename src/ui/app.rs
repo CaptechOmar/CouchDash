@@ -99,7 +99,7 @@ impl Section {
 
     pub fn icon(self) -> &'static str {
         match self {
-            Self::Dashboard => "home",
+            Self::Dashboard => "app",
             Self::Calendar => "nav-calendar",
             Self::Pihole => "shield-outline",
             Self::Adguard => "shield-checkmark-outline",
@@ -650,7 +650,7 @@ impl App {
     }
 }
 
-const RAIL_START: f32 = 136.;
+const RAIL_START: f32 = 38.;
 const RAIL_STEP: f32 = 93.;
 
 /// The side menu. `open` is 0 for the narrow icon strip and 1 for the wide one with labels; in
@@ -673,8 +673,11 @@ fn draw_rail(
     let edge = if floating { FLOAT_PAD } else { 0. };
     // Frosted glass: the page behind (blurred art on the dashboard) shows through a darkened,
     // lightly tinted panel with a faint edge.
+    let (step, size) = rail_metrics(items.len());
     if floating {
-        let panel = Rect::new(edge, edge, width - 2. * edge, 1080. - 2. * edge);
+        // Only as tall as its entries.
+        let height = (RAIL_START + items.len() as f32 * step + 6.).min(1080. - 2. * edge);
+        let panel = Rect::new(edge, edge, width - 2. * edge, height);
         widgets::glass(r, panel, 28., 0.5, 0.1, 0.03);
         r.border(panel, 28., 2., TEXT.alpha(0.16));
     } else {
@@ -683,21 +686,7 @@ fn draw_rail(
         r.gradient(panel, 0., TEXT.alpha(0.08), TEXT.alpha(0.03));
         r.fill(Rect::new(width - 1.5, 0., 1.5, 1080.), TEXT.alpha(0.12));
     }
-    ctx.icons
-        .draw(r, "app", Rect::new(30., 44., 60., 60.), TEXT);
     let fade = ((open - 0.4) / 0.6).clamp(0., 1.);
-    if fade > 0. {
-        widgets::text(
-            r,
-            108.,
-            56.,
-            "CouchDash",
-            H2,
-            Weight::Semibold,
-            TEXT.alpha(fade),
-        );
-    }
-    let (step, size) = rail_metrics(items.len());
     // A little more room at the sides of the entries when the floating menu is open.
     let side = if floating { 26. } else { 20. };
     let (row_x, row_w) = (
