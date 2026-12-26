@@ -41,10 +41,30 @@ impl Screen for Dashdot {
             && let Some(l) = &self.load.data
         {
             let total = self.info.data.as_ref().map_or(0., |i| i.ram_total);
+            let first = self.cpu.is_empty();
+            if first {
+                // dashdot keeps its own recent memory and network readings: start the charts from
+                // them, so the page opens on a drawn line rather than a single wide bar.
+                for u in l.ram_history.iter().rev().skip(1).rev() {
+                    push(&mut self.ram, percent(*u, total));
+                }
+                for (up, down) in l.net_history.iter().rev().skip(1).rev() {
+                    push(&mut self.down, Some(*down));
+                    push(&mut self.up, Some(*up));
+                }
+            }
             push(&mut self.cpu, l.cpu);
             push(&mut self.ram, l.ram.and_then(|u| percent(u, total)));
             push(&mut self.down, l.down);
             push(&mut self.up, l.up);
+            if first {
+                // A line needs two points: repeat the first reading where there is no history.
+                for h in [&mut self.cpu, &mut self.ram, &mut self.down, &mut self.up] {
+                    if h.len() == 1 {
+                        h.push(h[0]);
+                    }
+                }
+            }
         }
         if !ctx.configured(KIND) {
             return;
@@ -54,7 +74,9 @@ impl Screen for Dashdot {
             self.info
                 .request(ctx.jobs, ctx.time, move |t| dashdot::info(t, &c));
         }
-        if self.load.due(ctx.jobs, ctx.time, 3.) {
+        // Read quickly while the charts fill, then settle to one reading every few seconds.
+        let pace = if self.cpu.len() < 12 { 1. } else { 3. };
+        if self.load.due(ctx.jobs, ctx.time, pace) {
             let c = ctx.config(KIND).clone();
             self.load
                 .request(ctx.jobs, ctx.time, move |t| dashdot::load(t, &c));

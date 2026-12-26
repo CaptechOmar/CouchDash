@@ -51,6 +51,10 @@ pub struct Load {
     pub temp: Option<f64>,
     /// Bytes in use on each drive, in the same order as `Info::drives`.
     pub drives: Vec<f64>,
+    /// Recent memory readings (bytes), oldest first, when dashdot sends its own history.
+    pub ram_history: Vec<f64>,
+    /// Recent network readings (up, down) in bytes per second, oldest first.
+    pub net_history: Vec<(f64, f64)>,
 }
 
 fn get(t: &dyn Transport, c: &ServiceConfig, path: &str) -> ApiResult<Value> {
@@ -228,6 +232,18 @@ pub fn load(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Load> {
         return Err(e.clone());
     }
     let net = network.ok();
+    let net_history: Vec<(f64, f64)> = match &net {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|n| Some((number(n, "up")?, number(n, "down")?)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let ram = ram.ok();
+    let ram_history: Vec<f64> = match &ram {
+        Some(Value::Array(items)) => items.iter().filter_map(latest).collect(),
+        _ => Vec::new(),
+    };
     let net = net.as_ref().map(|n| match n {
         Value::Array(items) => items.last().unwrap_or(&Value::Null),
         other => other,
@@ -236,8 +252,10 @@ pub fn load(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Load> {
     Ok(Load {
         temp: cpu.as_ref().and_then(temperature),
         drives: storage.as_ref().ok().map(each).unwrap_or_default(),
+        ram_history,
+        net_history,
         cpu: cpu.as_ref().and_then(mean),
-        ram: ram.ok().as_ref().and_then(latest),
+        ram: ram.as_ref().and_then(latest),
         storage: storage.as_ref().ok().and_then(total),
         up: net.and_then(|n| number(n, "up")),
         down: net.and_then(|n| number(n, "down")),
@@ -296,6 +314,7 @@ mod tests {
         assert_eq!(l.temp, Some(45.));
         assert_eq!(l.drives, [1000., 500.]);
         assert_eq!((l.up, l.down), (Some(10.), Some(20.)));
+        assert_eq!(l.ram_history, [100., 200., 300.]);
 
         let other = Fake::new()
             .on(Method::Get, "/load/cpu", 200, "42.5")
