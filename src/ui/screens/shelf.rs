@@ -68,10 +68,49 @@ pub fn posters(
     state: &mut State,
     zone: u16,
 ) {
+    posters_row(
+        r, ctx, rect, title, items, false, column, focused, scroll, state, zone,
+    );
+}
+
+/// A row of posters that ends with a "See More" card (the last column).
+#[allow(clippy::too_many_arguments)]
+pub fn posters_more(
+    r: &mut Renderer,
+    ctx: &mut Ctx,
+    rect: Rect,
+    title: &str,
+    items: &[Poster],
+    column: usize,
+    focused: bool,
+    scroll: &mut widgets::Scroll,
+    state: &mut State,
+    zone: u16,
+) {
+    posters_row(
+        r, ctx, rect, title, items, true, column, focused, scroll, state, zone,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn posters_row(
+    r: &mut Renderer,
+    ctx: &mut Ctx,
+    rect: Rect,
+    title: &str,
+    items: &[Poster],
+    more: bool,
+    column: usize,
+    focused: bool,
+    scroll: &mut widgets::Scroll,
+    state: &mut State,
+    zone: u16,
+) {
     widgets::text(r, rect.x, rect.y, title, H2, Weight::Semibold, TEXT);
     let row = Rect::new(rect.x, rect.y + 64. + GROW, rect.w, POSTER_H);
-    let column = column.min(items.len().saturating_sub(1));
-    state.ease(items.len(), column, focused);
+    let total = items.len() + usize::from(more);
+    let column = column.min(total.saturating_sub(1));
+    state.ease(total, column, focused);
     let step = POSTER_W + GAP;
     scroll.follow(
         column as f32 * step - GROW,
@@ -98,7 +137,66 @@ pub fn posters(
         crate::ui::hit(plain, zone, n);
         poster_card(r, ctx, plain, item, state.grows[n], None);
     }
+    if more {
+        let n = items.len();
+        let plain = Rect::new(
+            row.x + n as f32 * step - scroll.offset,
+            row.y,
+            POSTER_W,
+            POSTER_H,
+        );
+        if plain.right() >= row.x - 40. && plain.x <= row.right() + 40. {
+            crate::ui::hit(plain, zone, n);
+            see_more(r, ctx, plain, items, state.grows[n]);
+        }
+    }
     r.pop_clip();
+}
+
+/// The closing card of a row: four of its posters, dimmed, under a round arrow and "See More".
+fn see_more(r: &mut Renderer, ctx: &mut Ctx, plain: Rect, items: &[Poster], grow: f32) {
+    let by = GROW * grow;
+    let at = Rect::new(
+        plain.x - by,
+        plain.y - by,
+        plain.w + 2. * by,
+        plain.h + 2. * by,
+    );
+    widgets::frost(r, at);
+    let cell = (at.w - 36. - 10.) / 2.;
+    for (n, item) in items.iter().take(4).enumerate() {
+        let spot = Rect::new(
+            at.x + 18. + (n % 2) as f32 * (cell + 10.),
+            at.y + 18. + (n / 2) as f32 * ((at.h - 36. - 10.) / 2. + 10.),
+            cell,
+            (at.h - 36. - 10.) / 2.,
+        );
+        match public_poster(ctx, item.poster) {
+            Some(t) => r.image(t, spot, 10., Color::rgb(0xffffff).alpha(0.4)),
+            None => r.rounded(spot, 10., TEXT.alpha(0.08)),
+        }
+    }
+    r.border(at, 18., 2., TEXT.alpha(0.16 + 0.3 * grow));
+    let centre = (at.x + at.w / 2., at.y + at.h / 2.);
+    let disc = Rect::new(centre.0 - 36., centre.1 - 56., 72., 72.);
+    r.rounded(disc, 36., TEXT);
+    ctx.icons.draw_centred(
+        r,
+        "chevron-forward-outline",
+        Rect::new(disc.x + 16., disc.y + 16., 40., 40.),
+        BG,
+    );
+    let label = "See More";
+    let w = r.measure(label, SMALL, Weight::Semibold);
+    widgets::text(
+        r,
+        centre.0 - w / 2.,
+        centre.1 + 30.,
+        label,
+        SMALL,
+        Weight::Semibold,
+        TEXT,
+    );
 }
 
 /// One poster card at `plain` (its resting rectangle), grown by `grow` (0 to 1). `label` fades the

@@ -5,11 +5,15 @@ use std::collections::HashMap;
 
 pub struct Icons {
     map: HashMap<String, Texture>,
+    /// How far each picture's visible shape sits below the middle of its square, as a share of
+    /// its height (negative: above).
+    drop: HashMap<String, f32>,
 }
 
 impl Icons {
     pub fn load(dir: &std::path::Path, renderer: &mut Renderer) -> Self {
         let mut map = HashMap::new();
+        let mut drop = HashMap::new();
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -23,10 +27,11 @@ impl Icons {
                     let rgba = image.to_rgba8();
                     let texture = renderer.upload(rgba.width(), rgba.height(), rgba.as_raw());
                     map.insert(name.to_owned(), texture);
+                    drop.insert(name.to_owned(), visible_drop(&rgba));
                 }
             }
         }
-        Self { map }
+        Self { map, drop }
     }
 
     /// Loads country flags (`xx.png`, `xx` an ISO 3166-1 code) as `flag-xx`.
@@ -57,7 +62,20 @@ impl Icons {
     pub fn empty() -> Self {
         Self {
             map: HashMap::new(),
+            drop: HashMap::new(),
         }
+    }
+
+    /// Like [`Icons::draw`], but moved so the shape you can see, not its square, is centred on
+    /// `rect` vertically: icons whose drawing sits low or high in the square then line up.
+    pub fn draw_centred(&self, r: &mut Renderer, name: &str, rect: Rect, color: Color) {
+        let shift = self.drop.get(name).copied().unwrap_or(0.) * rect.h;
+        self.draw(
+            r,
+            name,
+            Rect::new(rect.x, rect.y - shift, rect.w, rect.h),
+            color,
+        );
     }
 
     pub fn draw(&self, r: &mut Renderer, name: &str, rect: Rect, color: Color) {
@@ -65,6 +83,23 @@ impl Icons {
             r.icon(*texture, rect, color);
         }
     }
+}
+
+/// How far below the middle of the picture the middle of its visible pixels is, as a share of its
+/// height.
+fn visible_drop(rgba: &image::RgbaImage) -> f32 {
+    let h = rgba.height().max(1);
+    let (mut top, mut bottom) = (h, 0);
+    for (_, y, px) in rgba.enumerate_pixels() {
+        if px[3] > 40 {
+            top = top.min(y);
+            bottom = bottom.max(y);
+        }
+    }
+    if bottom < top {
+        return 0.;
+    }
+    ((top + bottom) as f32 / 2. + 0.5 - h as f32 / 2.) / h as f32
 }
 
 pub fn focus_ring(r: &mut Renderer, rect: Rect, radius: f32) {
@@ -260,8 +295,8 @@ pub fn app_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, 
 
 /// The dashboard's heading: the app logo, large, and its name, with no accent bar.
 pub fn brand_heading(r: &mut Renderer, icons: &Icons, x: f32, y: f32, icon: &str, title: &str) {
-    icons.draw(r, icon, Rect::new(x, y - 6., 76., 76.), TEXT);
-    text(r, x + 96., y + 14., title, TITLE, Weight::Semibold, TEXT);
+    icons.draw(r, icon, Rect::new(x, y - 14., 92., 92.), TEXT);
+    text(r, x + 86., y + 14., title, TITLE, Weight::Semibold, TEXT);
 }
 
 pub fn progress(r: &mut Renderer, rect: Rect, fraction: f64, color: Color) {

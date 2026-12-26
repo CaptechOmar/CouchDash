@@ -207,6 +207,18 @@ impl Section {
         Self::Networks,
     ];
 
+    /// The discover path behind a row of titles, for its "See More" card.
+    pub fn more_path(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Trending => "/discover/trending",
+            Self::PopularMovies => "/discover/movies",
+            Self::UpcomingMovies => "/discover/movies/upcoming",
+            Self::PopularTv => "/discover/tv",
+            Self::UpcomingTv => "/discover/tv/upcoming",
+            _ => return None,
+        })
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::RecentlyAdded => "Recently Added",
@@ -346,29 +358,53 @@ pub fn logos(
 }
 
 /// Film studios Seerr offers, as TMDB company ids.
-pub const STUDIOS: [(i64, &str); 8] = [
+pub const STUDIOS: &[(i64, &str)] = &[
     (2, "Walt Disney Pictures"),
     (3, "Pixar"),
+    (420, "Marvel Studios"),
+    (1, "Lucasfilm"),
+    (9993, "DC Entertainment"),
     (127_928, "20th Century Studios"),
     (34, "Sony Pictures"),
     (174, "Warner Bros. Pictures"),
     (33, "Universal Pictures"),
     (4, "Paramount"),
     (521, "DreamWorks Animation"),
+    (41_077, "A24"),
+    (1632, "Lionsgate"),
+    (3172, "Blumhouse"),
+    (923, "Legendary Pictures"),
+    (21, "Metro-Goldwyn-Mayer"),
+    (10_342, "Studio Ghibli"),
 ];
 
 /// Networks Seerr offers, as TMDB network ids.
-pub const NETWORKS: [(i64, &str); 10] = [
+pub const NETWORKS: &[(i64, &str)] = &[
     (213, "Netflix"),
     (2739, "Disney+"),
     (1024, "Prime Video"),
-    (49, "HBO"),
     (2552, "Apple TV+"),
+    (49, "HBO"),
     (453, "Hulu"),
     (4330, "Paramount+"),
     (3353, "Peacock"),
     (67, "Showtime"),
     (174, "AMC"),
+    (6, "NBC"),
+    (16, "CBS"),
+    (2, "ABC"),
+    (19, "FOX"),
+    (71, "The CW"),
+    (88, "FX"),
+    (56, "Cartoon Network"),
+    (13, "Nickelodeon"),
+    (80, "Adult Swim"),
+    (47, "Comedy Central"),
+    (54, "Disney Channel"),
+    (318, "Starz"),
+    (1112, "Crunchyroll"),
+    (64, "Discovery"),
+    (4, "BBC One"),
 ];
 
 /// Titles from any Seerr discover path (a genre, studio or network), first page.

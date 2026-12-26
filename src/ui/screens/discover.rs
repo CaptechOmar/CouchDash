@@ -55,7 +55,11 @@ impl Discover {
             Section::TvGenres => self.genres[1].data.as_ref().map_or(0, Vec::len),
             Section::Studios => seerr::STUDIOS.len(),
             Section::Networks => seerr::NETWORKS.len(),
-            _ => self.media[slot(s)].data.as_ref().map_or(0, Vec::len),
+            _ => {
+                let shown = self.media[slot(s)].data.as_ref().map_or(0, Vec::len);
+                // Rows with a "See More" card have one more place to stop on.
+                shown + usize::from(shown > 0 && s.more_path().is_some())
+            }
         }
     }
 
@@ -204,8 +208,13 @@ impl Discover {
                 browse((*name).to_owned(), format!("/discover/tv/network/{id}"))
             }
             _ => {
-                let media = self.media[slot(section)].data.as_ref()?.get(index)?;
-                Action::Push(Box::new(MediaDetail::new(media.clone())))
+                let items = self.media[slot(section)].data.as_ref()?;
+                if index >= items.len() {
+                    return section
+                        .more_path()
+                        .map(|path| browse(section.title().to_owned(), path.to_owned()));
+                }
+                Action::Push(Box::new(MediaDetail::new(items[index].clone())))
             }
         })
     }
@@ -351,7 +360,12 @@ impl Discover {
                                     status: m.status,
                                 })
                                 .collect();
-                            shelf::posters(
+                            let draw = if section.more_path().is_some() {
+                                shelf::posters_more
+                            } else {
+                                shelf::posters
+                            };
+                            draw(
                                 r,
                                 ctx,
                                 rect,

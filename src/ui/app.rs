@@ -125,6 +125,17 @@ impl Section {
 
 /// Where each side menu entry goes: the spacing shrinks when many services are enabled so the
 /// list always fits the screen. Returns (step between entries, tile size).
+/// Where the first entry sits. The floating menu is only as tall as its entries and is centred on
+/// the screen; the docked one starts near the top.
+fn rail_start(count: usize, floating: bool) -> f32 {
+    if !floating {
+        return RAIL_START;
+    }
+    let (step, size) = rail_metrics(count);
+    let height = 2. * (RAIL_START - FLOAT_PAD) + (count.max(1) - 1) as f32 * step + size;
+    ((1080. - height) / 2.).max(FLOAT_PAD) + RAIL_START - FLOAT_PAD
+}
+
 fn rail_metrics(count: usize) -> (f32, f32) {
     let step = RAIL_STEP.min((1080. - RAIL_START - 30.) / count.max(1) as f32);
     (step, (step - 21.).clamp(48., 72.))
@@ -610,7 +621,12 @@ impl App {
             let (step, _) = rail_metrics(items.len());
             for i in 0..items.len() {
                 super::hit(
-                    Rect::new(0., RAIL_START - 8. + i as f32 * step, width, step),
+                    Rect::new(
+                        0.,
+                        rail_start(items.len(), floating) - 8. + i as f32 * step,
+                        width,
+                        step,
+                    ),
                     super::zone::RAIL,
                     i,
                 );
@@ -677,6 +693,7 @@ fn draw_rail(
     // Frosted glass: the page behind (blurred art on the dashboard) shows through a darkened,
     // lightly tinted panel with a faint edge.
     let (step, size) = rail_metrics(items.len());
+    let start = rail_start(items.len(), floating);
     if floating {
         // Only as tall as its entries.
         let pad = RAIL_START - FLOAT_PAD;
@@ -700,7 +717,7 @@ fn draw_rail(
     );
     let icon = lerp(size / 2., (size * 0.55).round());
     if let Some(i) = items.iter().position(|s| *s == section) {
-        let y = RAIL_START + i as f32 * step;
+        let y = start + i as f32 * step;
         r.rounded(
             Rect::new(row_x, y, row_w, size),
             size * 0.28,
@@ -714,7 +731,7 @@ fn draw_rail(
     }
     // The white highlight glides between entries while the menu has focus.
     if open > 0.001 {
-        let y = RAIL_START + at * step;
+        let y = start + at * step;
         r.rounded(
             Rect::new(row_x, y, row_w, size),
             size * 0.28,
@@ -723,7 +740,7 @@ fn draw_rail(
     }
     let nearest = at.round() as usize;
     for (i, s) in items.iter().enumerate() {
-        let y = RAIL_START + i as f32 * step;
+        let y = start + i as f32 * step;
         let focused = open > 0.5 && i == nearest;
         let color = if focused {
             BG
@@ -736,7 +753,7 @@ fn draw_rail(
         let big = if *s == Section::Dashboard { 1.4 } else { 1. };
         let logo = icon * big;
         let cx = lerp((RAIL_W - size / 2.) / 2., side + 20.) + icon / 2.;
-        ctx.icons.draw(
+        ctx.icons.draw_centred(
             r,
             s.icon(),
             Rect::new(cx - logo / 2., y + (size - logo) / 2., logo, logo),

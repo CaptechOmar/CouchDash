@@ -79,13 +79,40 @@ fn decode(bytes: &[u8], max_width: u32, soften: bool) -> Result<Decoded, String>
     })
 }
 
-/// Turns every colour white, keeping the see-through shape, when the picture has any transparency.
+/// Recolours a logo the way Seerr's site does (a two-colour filter): the light parts of the
+/// picture come out white and the dark parts nearly as dark as the tile, so a logo with detail
+/// keeps it. A logo that is mostly dark is turned over first, so its body is the white part.
+/// A picture without any transparency is left alone, and a flat one is simply white.
 fn whiten(rgba: &mut [u8]) {
     if rgba.chunks_exact(4).all(|p| p[3] == 255) {
         return;
     }
+    let luma = |p: &[u8]| {
+        (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.
+    };
+    let (mut lo, mut hi, mut sum, mut n) = (1f32, 0f32, 0f32, 0f32);
+    for p in rgba.chunks_exact(4).filter(|p| p[3] > 128) {
+        let l = luma(p);
+        lo = lo.min(l);
+        hi = hi.max(l);
+        sum += l;
+        n += 1.;
+    }
+    let flat = n == 0. || hi - lo < 0.15;
+    let invert = !flat && sum / n < 0.5;
+    const DARK: [f32; 3] = [38., 46., 60.];
     for p in rgba.chunks_exact_mut(4) {
-        p[..3].fill(255);
+        let mut k = if flat {
+            1.
+        } else {
+            ((luma(p) - lo) / (hi - lo)).clamp(0., 1.)
+        };
+        if invert {
+            k = 1. - k;
+        }
+        for (c, dark) in p[..3].iter_mut().zip(DARK) {
+            *c = (dark + (255. - dark) * k) as u8;
+        }
     }
 }
 
