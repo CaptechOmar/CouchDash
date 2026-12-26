@@ -68,8 +68,12 @@ fn call(
     if r.body.iter().all(u8::is_ascii_whitespace) {
         return Ok(Value::Null);
     }
-    r.json()
-        .ok_or_else(|| format!("{NAME} sent something that is not JSON"))
+    match r.json() {
+        Some(json) => Ok(json),
+        // Changes are often answered with a plain "OK", which is a success all the same.
+        None if method != Method::Get => Ok(Value::Null),
+        None => Err(format!("{NAME} sent something that is not JSON")),
+    }
 }
 
 /// Connection test: the server version, from a call that needs the login.
@@ -199,6 +203,12 @@ mod tests {
         let fake = Fake::new().on(Method::Put, "/control/stats/config", 200, "");
         set_period(&fake, &config(), PERIODS[3].1).unwrap();
         assert_eq!(PERIODS[3].1, 2_592_000_000);
+    }
+
+    #[test]
+    fn a_plain_ok_answers_a_change() {
+        let fake = Fake::new().on(Method::Post, "/control/protection", 200, "OK\n");
+        assert!(set_protection(&fake, &config(), true, None).is_ok());
     }
 
     #[test]
