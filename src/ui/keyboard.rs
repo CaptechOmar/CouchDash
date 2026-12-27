@@ -95,6 +95,8 @@ pub struct Keyboard {
     done: Option<Done>,
     shift: Shift,
     symbols: bool,
+    /// Whether the blurred copy of the page behind has been taken yet.
+    snapped: bool,
 }
 
 /// What pressing a key asks of the screen beyond editing the text.
@@ -119,6 +121,7 @@ impl Keyboard {
             done: Some(Box::new(done)),
             shift: Shift::Off,
             symbols: false,
+            snapped: false,
         }
     }
 
@@ -252,7 +255,17 @@ impl Screen for Keyboard {
     }
 
     fn draw(&mut self, r: &mut Renderer, ctx: &mut Ctx) {
-        r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.72));
+        // Frosted glass: the page behind, blurred once when the keyboard opens and darkened.
+        // Without it (it should always be there) a plain tint does the job.
+        if !self.snapped {
+            r.snapshot_backdrop();
+            self.snapped = true;
+        }
+        if r.draw_backdrop(0.55) {
+            r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.25));
+        } else {
+            r.fill(Rect::new(0., 0., 1920., 1080.), BG.alpha(0.72));
+        }
         let panel = Rect::new(260., 130., 1400., 800.);
         widgets::frost(r, panel);
         widgets::text(

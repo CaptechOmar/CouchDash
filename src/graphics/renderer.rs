@@ -156,6 +156,8 @@ pub struct Renderer {
     pub width: u32,
     pub height: u32,
     clips: Vec<Rect>,
+    /// A blurred, shrunken copy of the screen, taken by [`Renderer::snapshot_backdrop`].
+    backdrop: Option<Texture>,
 }
 
 fn compile(kind: u32, source: &str) -> Result<u32, String> {
@@ -255,6 +257,7 @@ impl Renderer {
                 width: 1920,
                 height: 1080,
                 clips: Vec::new(),
+                backdrop: None,
             })
         }
     }
@@ -907,6 +910,53 @@ impl Renderer {
         }
     }
 
+    /// Takes what has been drawn this frame, shrinks it to an eighth and blurs it, to be drawn
+    /// as frosted glass by [`Renderer::draw_backdrop`]. It reads the screen back once, so call it
+    /// once when a page that wants the blur opens, not every frame.
+    pub fn snapshot_backdrop(&mut self) {
+        // What is queued has to reach the screen before it can be read.
+        self.execute();
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut full = vec![0u8; w * h * 4];
+        // SAFETY: `full` holds width × height × 4 bytes, the size of the read.
+        unsafe {
+            gl::PixelStorei(gl::PACK_ALIGNMENT, 1);
+            gl::ReadPixels(
+                0,
+                0,
+                w as i32,
+                h as i32,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                full.as_mut_ptr().cast(),
+            );
+        }
+        let (small, tw, th) = shrink(&full, w, h, 8);
+        let mut small = small;
+        blur(&mut small, tw, th, 3, 3);
+        let texture = upload_rgba(tw as u32, th as u32, &small);
+        // SAFETY: restore the batch's texture binding.
+        unsafe { gl::BindTexture(gl::TEXTURE_2D, self.bound) };
+        if let Some(old) = self.backdrop.replace(texture) {
+            // SAFETY: deleting a texture name this renderer created.
+            unsafe { gl::DeleteTextures(1, &old.id) };
+        }
+    }
+
+    /// Draws the blurred copy over the whole screen, darkened by `shade` (1 leaves it as is).
+    /// False when there is none, so the caller can fall back to a plain tint.
+    pub fn draw_backdrop(&mut self, shade: f32) -> bool {
+        let Some(texture) = self.backdrop else {
+            return false;
+        };
+        self.icon(
+            texture,
+            Rect::new(0., 0., 1920., 1080.),
+            Color(shade, shade, shade, 1.),
+        );
+        true
+    }
+
     pub fn upload(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
         let texture = upload_rgba(width, height, rgba);
         // SAFETY: restore the batch's texture binding.
@@ -922,6 +972,75 @@ impl Renderer {
         }
         // SAFETY: deleting a texture name this renderer created.
         unsafe { gl::DeleteTextures(1, &texture.id) };
+    }
+}
+
+/// The picture with each `factor` × `factor` block averaged into one pixel, and flipped so the
+/// top row comes first (the screen is read from the bottom up).
+fn shrink(rgba: &[u8], w: usize, h: usize, factor: usize) -> (Vec<u8>, usize, usize) {
+    let (tw, th) = ((w / factor).max(1), (h / factor).max(1));
+    let mut out = vec![0u8; tw * th * 4];
+    for ty in 0..th {
+        // Row 0 of the result is the top of the screen, which is the last row read.
+        let sy0 = h.saturating_sub((ty + 1) * factor);
+        for tx in 0..tw {
+            let mut sum = [0u32; 4];
+            let mut n = 0;
+            for sy in sy0..(sy0 + factor).min(h) {
+                for sx in tx * factor..((tx + 1) * factor).min(w) {
+                    let i = (sy * w + sx) * 4;
+                    for (c, total) in sum.iter_mut().enumerate() {
+                        *total += u32::from(rgba[i + c]);
+                    }
+                    n += 1;
+                }
+            }
+            let o = (ty * tw + tx) * 4;
+            for (c, total) in sum.iter().enumerate() {
+                out[o + c] = (total / n.max(1)) as u8;
+            }
+            out[o + 3] = 255;
+        }
+    }
+    (out, tw, th)
+}
+
+/// Blurs the picture in place with `passes` box blurs of `radius` pixels in each direction,
+/// which together come close to a Gaussian blur.
+#[allow(clippy::needless_range_loop)]
+fn blur(rgba: &mut [u8], w: usize, h: usize, radius: usize, passes: usize) {
+    let mut line = vec![[0u8; 3]; w.max(h)];
+    for _ in 0..passes {
+        for horizontal in [true, false] {
+            let (outer, inner) = if horizontal { (h, w) } else { (w, h) };
+            for o in 0..outer {
+                let at = |i: usize| {
+                    if horizontal {
+                        (o * w + i) * 4
+                    } else {
+                        (i * w + o) * 4
+                    }
+                };
+                for i in 0..inner {
+                    let p = at(i);
+                    line[i] = [rgba[p], rgba[p + 1], rgba[p + 2]];
+                }
+                for i in 0..inner {
+                    let (from, to) = (i.saturating_sub(radius), (i + radius).min(inner - 1));
+                    let n = (to - from + 1) as u32;
+                    let mut sum = [0u32; 3];
+                    for px in &line[from..=to] {
+                        for c in 0..3 {
+                            sum[c] += u32::from(px[c]);
+                        }
+                    }
+                    let p = at(i);
+                    for c in 0..3 {
+                        rgba[p + c] = (sum[c] / n) as u8;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -957,3 +1076,38 @@ fn upload_rgba(width: u32, height: u32, rgba: &[u8]) -> Texture {
 
 /// Re-exported so screens can name weights without reaching into `text`.
 pub use super::text::FontWeight as Weight;
+
+#[cfg(test)]
+mod blur_tests {
+    use super::{blur, shrink};
+
+    #[test]
+    fn shrinking_averages_blocks_and_puts_the_top_row_first() {
+        // 2×2 screen read bottom-up: the bottom row is white, the top row black.
+        let px = [
+            255u8, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+        ];
+        let (out, w, h) = shrink(&px, 2, 2, 1);
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(
+            out[0], 0,
+            "the top of the picture is the last row that was read"
+        );
+        assert_eq!(out[2 * 4], 255);
+        let (one, w, h) = shrink(&px, 2, 2, 2);
+        assert_eq!((w, h, one[0]), (1, 1, 127));
+    }
+
+    #[test]
+    fn blurring_spreads_a_spot_and_keeps_a_flat_colour() {
+        let mut flat = vec![100u8; 9 * 9 * 4];
+        blur(&mut flat, 9, 9, 2, 2);
+        assert!(flat.iter().all(|v| *v == 100));
+        let mut spot = vec![0u8; 9 * 9 * 4];
+        let centre = (4 * 9 + 4) * 4;
+        spot[centre] = 255;
+        blur(&mut spot, 9, 9, 1, 1);
+        assert!(spot[centre] < 255 && spot[centre] > 0);
+        assert!(spot[centre + 4] > 0, "the neighbour picks some up");
+    }
+}
