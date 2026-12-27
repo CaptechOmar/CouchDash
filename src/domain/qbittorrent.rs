@@ -254,6 +254,40 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
     })
 }
 
+/// Totals qBittorrent keeps across sessions, from the sync data's server state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Totals {
+    /// Bytes downloaded and uploaded over all time.
+    pub down_all: i64,
+    pub up_all: i64,
+    /// Share ratio over all time.
+    pub ratio: f64,
+    /// Free bytes on the disk of the default save path.
+    pub free: i64,
+}
+
+pub fn totals(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Totals> {
+    let sync = ok_json(request(
+        t,
+        c,
+        Method::Get,
+        "/api/v2/sync/maindata?rid=0",
+        None,
+    )?)?;
+    let state = sync
+        .get("server_state")
+        .ok_or("qBittorrent sent no totals")?;
+    Ok(Totals {
+        down_all: i(state, "alltime_dl"),
+        up_all: i(state, "alltime_ul"),
+        // The ratio comes as text ("1.52"), the other numbers as numbers.
+        ratio: s(state, "global_ratio")
+            .parse()
+            .unwrap_or_else(|_| f(state, "global_ratio")),
+        free: i(state, "free_space_on_disk"),
+    })
+}
+
 fn hashes(hash: Option<&str>) -> String {
     format!("hashes={}", query_escape(hash.unwrap_or("all")))
 }
@@ -430,6 +464,22 @@ mod tests {
             fake.called(Method::Post, "/api/v2/torrents/delete"),
             Some(Some(json!("hashes=abc&deleteFiles=true|SID=x")))
         );
+    }
+
+    #[test]
+    fn totals_come_from_the_server_state() {
+        let c = config_for("192.168.1.37");
+        store(&c, Some("SID=x".into()));
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v2/sync/maindata",
+            200,
+            r#"{"server_state":{"alltime_dl":5000,"alltime_ul":7500,
+                "global_ratio":"1.50","free_space_on_disk":123456}}"#,
+        );
+        let totals = totals(&fake, &c).unwrap();
+        assert_eq!((totals.down_all, totals.up_all), (5000, 7500));
+        assert_eq!((totals.ratio, totals.free), (1.5, 123_456));
     }
 
     #[test]

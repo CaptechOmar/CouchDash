@@ -1,10 +1,9 @@
 //! qBittorrent: speeds, the torrent list with per-torrent actions, and pause, resume and the
 //! alternative speed limits for everything.
 use super::common::{LIST_ROW, list, list_move, not_set_up, not_set_up_key};
-use super::radarr::action_row;
 use super::stats;
 use crate::core::config::ServiceKind;
-use crate::domain::qbittorrent::{self, Overview, Phase, Torrent};
+use crate::domain::qbittorrent::{self, Overview, Phase, Torrent, Totals};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{
     Action, Ctx, Hit, Inbox, Key, Screen, format, inbox,
@@ -94,6 +93,8 @@ fn act(
 
 pub struct Qbittorrent {
     data: Loader<Overview>,
+    /// All-time totals, free space and ratio: they change slowly, so they are read less often.
+    totals: Loader<Totals>,
     filter: Option<Filter>,
     /// The filter picked in the options menu, applied on the next update.
     chosen: Inbox<Filter>,
@@ -108,6 +109,7 @@ impl Default for Qbittorrent {
     fn default() -> Self {
         Self {
             data: Loader::default(),
+            totals: Loader::default(),
             filter: None,
             chosen: inbox(),
             buttons: false,
@@ -216,6 +218,7 @@ impl Qbittorrent {
 impl Screen for Qbittorrent {
     fn update(&mut self, ctx: &mut Ctx) {
         self.data.poll(ctx.jobs);
+        self.totals.poll(ctx.jobs);
         let chosen = self.chosen.borrow_mut().take();
         if let Some(f) = chosen {
             self.filter = Some(f);
@@ -226,6 +229,11 @@ impl Screen for Qbittorrent {
             let c = ctx.config(KIND).clone();
             self.data
                 .request(ctx.jobs, ctx.time, move |t| qbittorrent::overview(t, &c));
+        }
+        if ctx.configured(KIND) && self.totals.due(ctx.jobs, ctx.time, 20.) {
+            let c = ctx.config(KIND).clone();
+            self.totals
+                .request(ctx.jobs, ctx.time, move |t| qbittorrent::totals(t, &c));
         }
     }
 
@@ -330,28 +338,101 @@ impl Screen for Qbittorrent {
             .iter()
             .filter(|t| t.phase() == Phase::Downloading)
             .count();
-        stats::tiles(
+
+        // The left third: the numbers. The right two thirds: the buttons and the torrents.
+        let col = (content().w - 40.) / 3.;
+        let side = Rect::new(content().x, 160., col, 0.);
+        let totals = self.totals.data.clone();
+        let all_time = |v: Option<i64>| match v {
+            Some(v) => format!("All time  {}", format::bytes(v as f64)),
+            None => "All time  …".to_owned(),
+        };
+        let mut y = side.y;
+        let half = (col - 14.) / 2.;
+        let pair =
+            |r: &mut Renderer, y: f32, a: (String, &str, Color), b: (String, &str, Color)| {
+                for (n, (value, label, color)) in [a, b].into_iter().enumerate() {
+                    stat(
+                        r,
+                        Rect::new(side.x + n as f32 * (half + 14.), y, half, 100.),
+                        &value,
+                        label,
+                        None,
+                        color,
+                    );
+                }
+            };
+        pair(
             r,
-            160.,
-            &[
-                (format::speed(o.down as f64), "Download speed", BLUE),
-                (format::speed(o.up as f64), "Upload speed", ACCENT),
-                (active.to_string(), "Downloading now", TEXT),
-                (o.torrents.len().to_string(), "Torrents", TEXT),
-            ],
+            y,
+            (format::speed(o.down as f64), "Download speed", BLUE),
+            (format::speed(o.up as f64), "Upload speed", ACCENT),
         );
+        y += 114.;
+        pair(
+            r,
+            y,
+            (active.to_string(), "Downloading now", TEXT),
+            (o.torrents.len().to_string(), "Torrents", TEXT),
+        );
+        y += 114.;
+        stat(
+            r,
+            Rect::new(side.x, y, col, 132.),
+            &format::bytes(o.down_total as f64),
+            "Downloaded this session",
+            Some(all_time(totals.as_ref().map(|t| t.down_all))),
+            BLUE,
+        );
+        y += 146.;
+        stat(
+            r,
+            Rect::new(side.x, y, col, 132.),
+            &format::bytes(o.up_total as f64),
+            "Uploaded this session",
+            Some(all_time(totals.as_ref().map(|t| t.up_all))),
+            ACCENT,
+        );
+        y += 146.;
+        pair(
+            r,
+            y,
+            (
+                totals
+                    .as_ref()
+                    .map_or("…".into(), |t| format!("{:.2}", t.ratio)),
+                "Global ratio",
+                TEXT,
+            ),
+            (
+                totals
+                    .as_ref()
+                    .map_or("…".into(), |t| format::bytes(t.free as f64)),
+                "Free space",
+                TEXT,
+            ),
+        );
+
+        let x2 = content().x + col + 40.;
         let labels = self.button_labels();
         let focus = if self.buttons {
             self.button
         } else {
             usize::MAX
         };
-        action_row(r, ctx, 300., &labels, focus);
+        let mut bx = x2;
+        for (i, (icon, label)) in labels.iter().enumerate() {
+            let w = widgets::button_width(r, icon, label);
+            let rect = Rect::new(bx, 150., w, 72.);
+            widgets::button(r, ctx.icons, rect, icon, label, i == focus);
+            crate::ui::hit(rect, zone::BUTTONS, i);
+            bx += w + 20.;
+        }
         // Right of the buttons, level with them.
         widgets::text_right(
             r,
             content().right(),
-            322.,
+            172.,
             self.filter().label(),
             SMALL,
             Weight::Regular,
@@ -359,7 +440,7 @@ impl Screen for Qbittorrent {
         );
 
         let visible = self.visible();
-        let area = Rect::new(content().x, 400., content().w, 640.);
+        let area = Rect::new(x2, 250., content().right() - x2, 790.);
         if visible.is_empty() {
             widgets::empty(
                 r,
@@ -463,6 +544,50 @@ impl Screen for Qbittorrent {
                     phase_color(phase),
                 );
             },
+        );
+    }
+}
+
+/// A stat card: a big value over its label, and optionally a smaller line under that.
+fn stat(
+    r: &mut Renderer,
+    rect: Rect,
+    value: &str,
+    label: &str,
+    more: Option<String>,
+    color: Color,
+) {
+    widgets::frost(r, rect);
+    widgets::fitted(
+        r,
+        rect.x + 24.,
+        rect.y + 14.,
+        value,
+        H2,
+        Weight::Semibold,
+        color,
+        rect.w - 40.,
+    );
+    widgets::fitted(
+        r,
+        rect.x + 24.,
+        rect.y + 60.,
+        label,
+        SMALL,
+        Weight::Regular,
+        MUTED,
+        rect.w - 40.,
+    );
+    if let Some(more) = more {
+        widgets::fitted(
+            r,
+            rect.x + 24.,
+            rect.y + 94.,
+            &more,
+            SMALL,
+            Weight::Regular,
+            FAINT,
+            rect.w - 40.,
         );
     }
 }

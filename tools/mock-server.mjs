@@ -511,6 +511,7 @@ function qbittorrent(url, method, headers) {
   if (!String(headers.cookie || '').includes('SID=mock')) return { __raw: 'Forbidden', status: 403 };
   if (p === '/api/v2/app/version') return { __raw: 'v5.0.2' };
   if (p === '/api/v2/transfer/speedLimitsMode') return { __raw: '0' };
+  if (p === '/api/v2/sync/maindata') return { server_state: { alltime_dl: 18.2e12, alltime_ul: 31.5e12, global_ratio: '1.73', free_space_on_disk: 640e9 } };
   if (p === '/api/v2/transfer/info') return { dl_info_speed: 18_400_000, up_info_speed: 2_300_000, dl_info_data: 912e9, up_info_data: 1.4e12, connection_status: 'connected' };
   if (p === '/api/v2/torrents/info') {
     const t = (hash, name, state, progress, dl, up, size, eta, category, ratio, seeds, peers) => ({ hash, name, state, progress, dlspeed: dl, upspeed: up, size, eta, category, ratio, num_seeds: seeds, num_leechs: peers });
