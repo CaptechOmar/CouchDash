@@ -346,8 +346,6 @@ fn os_icon(platform: &str, distro: &str) -> &'static str {
         ("ubuntu", "os-ubuntu"),
         ("debian", "os-debian"),
         ("fedora", "os-fedora"),
-        ("bazzite", "os-fedora"),
-        ("nobara", "os-fedora"),
         ("arch", "os-arch"),
         ("manjaro", "os-arch"),
         ("centos", "os-centos"),
@@ -376,7 +374,7 @@ mod tests {
     #[test]
     fn picks_a_logo_for_the_system() {
         assert_eq!(os_icon("linux", "Ubuntu"), "os-ubuntu");
-        assert_eq!(os_icon("linux", "Bazzite"), "os-fedora");
+        assert_eq!(os_icon("linux", "Bazzite"), "os-linux");
         assert_eq!(os_icon("linux", "Alpine Linux"), "os-linux");
         assert_eq!(os_icon("win32", ""), "os-microsoft-windows");
         assert_eq!(os_icon("darwin", ""), "os-apple");
