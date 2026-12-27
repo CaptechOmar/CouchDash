@@ -103,6 +103,9 @@ pub struct Qbittorrent {
     button: usize,
     focus: usize,
     scroll: Scroll,
+    /// How far each row has grown (0 to 1), so the focused one eases up and the old one eases back.
+    grows: Vec<f32>,
+    last: Option<std::time::Instant>,
 }
 
 impl Default for Qbittorrent {
@@ -116,6 +119,8 @@ impl Default for Qbittorrent {
             button: 0,
             focus: 0,
             scroll: Scroll::default(),
+            grows: Vec::new(),
+            last: None,
         }
     }
 }
@@ -454,6 +459,17 @@ impl Screen for Qbittorrent {
         }
         self.focus = self.focus.min(visible.len() - 1);
         let focused = (!self.buttons).then_some(self.focus);
+        let now = std::time::Instant::now();
+        let dt = self
+            .last
+            .map_or(1. / 60., |t| now.duration_since(t).as_secs_f32());
+        self.last = Some(now);
+        let k = 1. - (-crate::ui::step_dt(dt) * 14.).exp();
+        let mut grows = std::mem::take(&mut self.grows);
+        grows.resize(visible.len(), 0.);
+        for (n, g) in grows.iter_mut().enumerate() {
+            *g += (f32::from(focused == Some(n)) - *g) * k;
+        }
         list(
             r,
             area,
@@ -463,6 +479,15 @@ impl Screen for Qbittorrent {
             LIST_ROW,
             |r, rect, i, focused| {
                 let t = &visible[i];
+                let g = grows[i];
+                // The focused row swells: a bigger card with slightly bigger text.
+                let rect = Rect::new(
+                    rect.x - 16. * g,
+                    rect.y - 7. * g,
+                    rect.w + 32. * g,
+                    rect.h + 14. * g,
+                );
+                let (body, small) = (BODY * (1. + 0.1 * g), SMALL * (1. + 0.1 * g));
                 widgets::row(r, rect, focused);
                 let phase = t.phase();
                 widgets::fitted(
@@ -470,7 +495,7 @@ impl Screen for Qbittorrent {
                     rect.x + 28.,
                     rect.y + 12.,
                     &t.name,
-                    BODY,
+                    body,
                     Weight::Semibold,
                     TEXT,
                     rect.w - 560.,
@@ -494,7 +519,7 @@ impl Screen for Qbittorrent {
                     rect.x + 28.,
                     rect.y + 50.,
                     &detail,
-                    SMALL,
+                    small,
                     Weight::Regular,
                     MUTED,
                     rect.w - 560.,
@@ -504,7 +529,7 @@ impl Screen for Qbittorrent {
                     rect.right() - 28.,
                     rect.y + 12.,
                     phase.label(),
-                    SMALL,
+                    small,
                     Weight::Semibold,
                     phase_color(phase),
                 );
@@ -522,7 +547,7 @@ impl Screen for Qbittorrent {
                     rect.right() - 28.,
                     rect.y + 50.,
                     &speeds,
-                    SMALL,
+                    small,
                     Weight::Regular,
                     TEXT,
                 );
@@ -532,7 +557,7 @@ impl Screen for Qbittorrent {
                         rect.right() - 300.,
                         rect.y + 12.,
                         &eta(t.eta),
-                        SMALL,
+                        small,
                         Weight::Regular,
                         MUTED,
                     );
@@ -545,6 +570,7 @@ impl Screen for Qbittorrent {
                 );
             },
         );
+        self.grows = grows;
     }
 }
 

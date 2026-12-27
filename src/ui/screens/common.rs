@@ -386,7 +386,11 @@ pub fn list(
         area.w + 24.,
         area.h + 12.,
     ));
-    for i in 0..len {
+    // The focused row goes last, so one that grows is drawn over its neighbours.
+    for i in (0..len)
+        .filter(|i| focus != Some(*i))
+        .chain(focus.filter(|f| *f < len))
+    {
         let y = area.y + i as f32 * row_h - scroll.offset;
         if y + row_h < area.y - 20. || y > area.bottom() + 20. {
             continue;
