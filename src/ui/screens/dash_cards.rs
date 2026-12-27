@@ -261,36 +261,34 @@ impl Services {
     }
 
     pub fn draw(&self, r: &mut Renderer, ctx: &mut Ctx, kind: ServiceKind, rect: Rect, half: bool) {
-        let (icon, from, loading, error, ready) = match kind {
+        let (icon, error, ready) = match kind {
             ServiceKind::Adguard => (
                 "shield-checkmark-outline",
-                "From AdGuard Home",
-                self.adguard.loading(),
                 self.adguard.error.as_deref(),
                 self.adguard.data.is_some(),
             ),
             ServiceKind::Myspeed => (
                 "myspeed",
-                "From MySpeed",
-                self.myspeed.loading(),
                 self.myspeed.error.as_deref(),
                 self.myspeed.data.is_some(),
             ),
             ServiceKind::Dashdot => (
                 "server-outline",
-                "From dashdot",
-                self.dashdot.loading(),
                 self.dashdot.error.as_deref(),
                 self.dashdot.data.is_some(),
             ),
             _ => (
                 "nav-qbittorrent",
-                "From qBittorrent",
-                self.qbittorrent.loading(),
                 self.qbittorrent.error.as_deref(),
                 self.qbittorrent.data.is_some(),
             ),
         };
+        // Until there is something to show, an empty glass card: the real card replaces it, so
+        // no title or text may flash up that the real one does not have.
+        if !ready && error.is_none() {
+            widgets::frost(r, rect);
+            return;
+        }
         if kind == ServiceKind::Adguard
             && let Some(o) = &self.adguard.data
         {
@@ -310,11 +308,11 @@ impl Services {
             return;
         }
         let title = self.title(kind);
-        let body = widgets::card(r, ctx.icons, rect, icon, from, &title);
+        let body = widgets::card(r, ctx.icons, rect, icon, "", &title);
         if ready {
             self.body(r, kind, rect, body, half);
         } else {
-            widgets::status(r, ctx.icons, rect.x + 30., body, loading, error, false);
+            widgets::status(r, ctx.icons, rect.x + 30., body, false, error, false);
         }
     }
 

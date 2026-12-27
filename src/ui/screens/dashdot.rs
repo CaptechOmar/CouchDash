@@ -119,17 +119,12 @@ impl Screen for Dashdot {
         stats::pill(r, label, color);
 
         let gap = 24.;
-        let w = (content().w - 2. * gap) / 3.;
         let h = (1040. - 170. - gap) / 2.;
-        // Three columns: the system card, processor and memory above; storage, then the wider
-        // network card below.
-        let cell = |col: f32, row: f32, span: f32| {
-            Rect::new(
-                content().x + col * (w + gap),
-                170. + row * (h + gap),
-                w * span + gap * (span - 1.),
-                h,
-            )
+        // Three columns above (the system card, processor and memory), two halves below
+        // (storage and network).
+        let cell = |col: f32, row: f32, cols: f32| {
+            let w = (content().w - (cols - 1.) * gap) / cols;
+            Rect::new(content().x + col * (w + gap), 170. + row * (h + gap), w, h)
         };
         let chart = |rect: Rect, body: f32| {
             Rect::new(
@@ -141,16 +136,19 @@ impl Screen for Dashdot {
         };
         let weight = Weight::Regular;
 
-        self.system(r, ctx, cell(0., 0., 1.), &info);
+        self.system(r, ctx, cell(0., 0., 3.), &info);
 
         // CPU
-        let rect = cell(1., 0., 1.);
+        let rect = cell(1., 0., 3.);
         let body = widgets::card(r, ctx.icons, rect, "mdi-cpu-64-bit", "", "Processor");
         let value = load.cpu.map_or("–".into(), |v| format!("{v:.0}%"));
+        // One line: the usage, the temperature and the cores sit on the same baseline.
+        let line = body - 4.;
+        let on_line = |size: f32| line + 0.75 * (H2 - size);
         widgets::text(
             r,
             rect.x + 30.,
-            body - 4.,
+            line,
             &value,
             H2,
             Weight::Semibold,
@@ -161,7 +159,7 @@ impl Screen for Dashdot {
             widgets::text(
                 r,
                 x,
-                body + 6.,
+                on_line(BODY),
                 &format!("{temp:.0}°C"),
                 BODY,
                 Weight::Semibold,
@@ -176,7 +174,7 @@ impl Screen for Dashdot {
         widgets::text_right(
             r,
             rect.right() - 30.,
-            body + 2.,
+            on_line(SMALL),
             &cores,
             SMALL,
             weight,
@@ -185,7 +183,7 @@ impl Screen for Dashdot {
         stats::area_chart(r, chart(rect, body), &self.cpu, Some(100.), DASH_CPU);
 
         // Memory
-        let rect = cell(2., 0., 1.);
+        let rect = cell(2., 0., 3.);
         let body = widgets::card(r, ctx.icons, rect, "mdi-memory", "", "Memory");
         let used = load.ram.map_or("–".into(), format::bytes);
         widgets::text(
@@ -204,7 +202,7 @@ impl Screen for Dashdot {
         stats::area_chart(r, chart(rect, body), &self.ram, Some(100.), DASH_MEMORY);
 
         // Storage: no history, a gauge per the total.
-        let rect = cell(0., 1., 1.);
+        let rect = cell(0., 1., 2.);
         let body = widgets::card(r, ctx.icons, rect, "mdi-harddisk", "", "Storage");
         let used = load.storage.map_or("–".into(), format::bytes);
         widgets::text(
