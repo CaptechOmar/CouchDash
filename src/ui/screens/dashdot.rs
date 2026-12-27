@@ -280,17 +280,18 @@ impl Dashdot {
     /// The system card: dashdot's own name, what it runs on, and the system's logo faded behind.
     fn system(&self, r: &mut Renderer, ctx: &mut Ctx, rect: Rect, info: &dashdot::Info) {
         widgets::frost(r, rect);
-        let size = (rect.h - 60.).min(rect.w - 40.).min(340.);
+        // Centred behind the text at a few percent, like dashdot's own card.
+        let size = (rect.h - 40.).min(rect.w - 40.).min(272.);
         ctx.icons.draw(
             r,
             os_icon(&info.platform, &info.distro),
             Rect::new(
-                rect.right() - size - 20.,
+                rect.x + (rect.w - size) / 2.,
                 rect.y + (rect.h - size) / 2.,
                 size,
                 size,
             ),
-            TEXT.alpha(0.07),
+            TEXT.alpha(0.06),
         );
         let x = rect.x + 30.;
         widgets::text(r, x, rect.y + 28., "dash.", H2, Weight::Semibold, TEXT);
@@ -336,35 +337,32 @@ impl Dashdot {
     }
 }
 
-/// The logo for what dashdot runs on: the distribution if it is one of these, else the platform.
+/// The logo for what dashdot runs on, chosen the way dashdot's own page does it: by looking for a
+/// name in the distribution and platform, in this order, with a server for anything else.
 fn os_icon(platform: &str, distro: &str) -> &'static str {
-    let name = format!("{distro} {platform}").to_lowercase();
-    for (word, icon) in [
-        ("raspbian", "os-raspberry-pi"),
-        ("raspberry", "os-raspberry-pi"),
-        ("mint", "os-linux-mint"),
-        ("ubuntu", "os-ubuntu"),
-        ("debian", "os-debian"),
-        ("fedora", "os-fedora"),
-        ("arch", "os-arch"),
-        ("manjaro", "os-arch"),
-        ("centos", "os-centos"),
-        ("rocky", "os-redhat"),
-        ("alma", "os-redhat"),
-        ("red hat", "os-redhat"),
-        ("rhel", "os-redhat"),
-        ("freebsd", "os-freebsd"),
-        ("windows", "os-microsoft-windows"),
-        ("win32", "os-microsoft-windows"),
-        ("darwin", "os-apple"),
-        ("macos", "os-apple"),
-        ("android", "os-android"),
-    ] {
-        if name.contains(word) {
-            return icon;
-        }
+    let os = format!("{distro}{platform}").to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| os.contains(w));
+    if has(&["ubuntu"]) {
+        "os-ubuntu"
+    } else if has(&["debian"]) {
+        "os-debian"
+    } else if has(&["suse"]) {
+        "os-suse"
+    } else if has(&["redhat"]) {
+        "os-redhat"
+    } else if has(&["fedora"]) {
+        "os-fedora"
+    } else if has(&["centos"]) {
+        "os-centos"
+    } else if has(&["linux"]) {
+        "os-linux"
+    } else if has(&["mac", "osx", "darwin", "apple"]) {
+        "os-apple"
+    } else if has(&["win"]) {
+        "os-windows"
+    } else {
+        "os-server"
     }
-    "os-linux"
 }
 
 #[cfg(test)]
@@ -376,7 +374,8 @@ mod tests {
         assert_eq!(os_icon("linux", "Ubuntu"), "os-ubuntu");
         assert_eq!(os_icon("linux", "Bazzite"), "os-linux");
         assert_eq!(os_icon("linux", "Alpine Linux"), "os-linux");
-        assert_eq!(os_icon("win32", ""), "os-microsoft-windows");
+        assert_eq!(os_icon("win32", ""), "os-windows");
         assert_eq!(os_icon("darwin", ""), "os-apple");
+        assert_eq!(os_icon("freebsd", "FreeBSD"), "os-server");
     }
 }

@@ -43,11 +43,11 @@ Data sources and trademarks:
 - Noto Color Emoji (Google), flag images extracted from the font into assets/flags/:
   the flags are under Apache-2.0 and the font under the SIL Open Font License 1.1
   (https://github.com/googlefonts/noto-emoji).
-- Font Awesome Free brand icon "linux", CC BY 4.0 (https://fontawesome.com/license/free):
-  the Linux logo on the dashdot page (assets/os-linux.svg, assets/ui-icons/os-linux.png).
+- Font Awesome Free (Fonticons, Inc.), icons under CC BY 4.0 (https://fontawesome.com/license/free):
+  the system logos on the dashdot page, chosen as dashdot does (assets/os-logos/*.svg, drawn
+  into assets/ui-icons/os-*.png).
 - Material Design Icons (Pictogrammers), Apache-2.0: the CPU, memory, hard disk and
-  network icons (assets/ui-icons/mdi-*.png) and the system logos on the dashdot page
-  (assets/ui-icons/os-*.png except os-linux, licence in assets/ui-icons/LICENSE-mdi).
+  network icons (assets/ui-icons/mdi-*.png, licence in assets/ui-icons/LICENSE-mdi).
 - The request, watchlist, Seerr, MySpeed, home, and sidebar calendar, dashdot and MySpeed icons (assets/ui-icons/request.png, watchlist.png
   seerr.png, myspeed.png and home.png) were supplied by the project owner; their original source and
   license are to be confirmed.
