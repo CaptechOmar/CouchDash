@@ -1,6 +1,7 @@
 //! qBittorrent: speeds, the torrent list with per-torrent actions, and pause, resume and the
 //! alternative speed limits for everything.
 use super::common::{LIST_ROW, list, list_move, not_set_up, not_set_up_key};
+use super::qbittorrent_detail::{Detail, Out, Tab};
 use super::stats;
 use crate::core::config::ServiceKind;
 use crate::domain::qbittorrent::{self, Overview, Phase, Torrent, Totals};
@@ -56,7 +57,7 @@ impl Filter {
     }
 }
 
-fn phase_color(phase: Phase) -> Color {
+pub(super) fn phase_color(phase: Phase) -> Color {
     match phase {
         Phase::Downloading => BLUE,
         Phase::Seeding => ACCENT,
@@ -106,6 +107,10 @@ pub struct Qbittorrent {
     /// How far each row has grown (0 to 1), so the focused one eases up and the old one eases back.
     grows: Vec<f32>,
     last: Option<std::time::Instant>,
+    /// The torrent page open in the right two thirds, if any.
+    detail: Option<Detail>,
+    /// A page picked in a torrent's menu: its hash and which page, opened on the next update.
+    opened: Inbox<(String, Tab)>,
 }
 
 impl Default for Qbittorrent {
@@ -121,6 +126,8 @@ impl Default for Qbittorrent {
             scroll: Scroll::default(),
             grows: Vec::new(),
             last: None,
+            detail: None,
+            opened: inbox(),
         }
     }
 }
@@ -175,7 +182,18 @@ impl Qbittorrent {
     fn torrent_menu(&self, t: &Torrent) -> Menu {
         let paused = t.phase() == Phase::Paused;
         let hash = t.hash.clone();
-        let mut items = vec![if paused {
+        let mut items = Vec::new();
+        for (label, icon, tab) in [
+            ("Overview", "information-circle-outline", Tab::Overview),
+            ("Content", "list-outline", Tab::Content),
+        ] {
+            let (opened, hash) = (self.opened.clone(), t.hash.clone());
+            items.push(Item::new(label, icon, move |_| {
+                *opened.borrow_mut() = Some((hash.clone(), tab));
+                Action::Pop
+            }));
+        }
+        items.push(if paused {
             let hash = hash.clone();
             Item::new("Resume", "play", move |ctx| {
                 act(ctx, "Resumed", move |tr, c| {
@@ -189,7 +207,7 @@ impl Qbittorrent {
                     qbittorrent::pause(tr, c, Some(&hash))
                 })
             })
-        }];
+        });
         for (label, files) in [
             ("Remove, keep files", false),
             ("Remove and delete files", true),
@@ -230,6 +248,13 @@ impl Screen for Qbittorrent {
             self.focus = 0;
             self.scroll.reset();
         }
+        let opened = self.opened.borrow_mut().take();
+        if let Some((hash, tab)) = opened {
+            self.detail = Some(Detail::new(hash, tab));
+        }
+        if let Some(d) = self.detail.as_mut() {
+            d.update(ctx);
+        }
         if ctx.configured(KIND) && self.data.due(ctx.jobs, ctx.time, 3.) {
             let c = ctx.config(KIND).clone();
             self.data
@@ -245,6 +270,9 @@ impl Screen for Qbittorrent {
     fn point(&mut self, hit: Hit, ctx: &mut Ctx) -> bool {
         if !ctx.configured(KIND) {
             return hit.zone == zone::BUTTONS;
+        }
+        if let Some(d) = self.detail.as_mut() {
+            return d.point(hit);
         }
         match hit.zone {
             zone::BUTTONS => {
@@ -264,6 +292,12 @@ impl Screen for Qbittorrent {
     fn key(&mut self, key: Key, ctx: &mut Ctx) -> Action {
         if !ctx.configured(KIND) {
             return not_set_up_key(key);
+        }
+        if let Some(d) = self.detail.as_mut() {
+            if d.key(key, ctx) == Out::Close {
+                self.detail = None;
+            }
+            return Action::None;
         }
         let visible = self.visible();
         if key == Key::Menu {
@@ -419,6 +453,16 @@ impl Screen for Qbittorrent {
         );
 
         let x2 = content().x + col + 40.;
+        if let Some(d) = self.detail.as_mut() {
+            let torrent = o.torrents.iter().find(|t| t.hash == d.hash);
+            d.draw(
+                r,
+                ctx,
+                Rect::new(x2, 150., content().right() - x2, 890.),
+                torrent,
+            );
+            return;
+        }
         let labels = self.button_labels();
         let focus = if self.buttons {
             self.button
@@ -468,7 +512,14 @@ impl Screen for Qbittorrent {
         let mut grows = std::mem::take(&mut self.grows);
         grows.resize(visible.len(), 0.);
         for (n, g) in grows.iter_mut().enumerate() {
-            *g += (f32::from(focused == Some(n)) - *g) * k;
+            let goal = f32::from(focused == Some(n));
+            *g += (goal - *g) * k;
+            if (goal - *g).abs() < 0.002 {
+                *g = goal;
+            } else {
+                // Still moving: keep drawing at full rate, not at the idle rate.
+                crate::ui::busy();
+            }
         }
         list(
             r,
@@ -480,22 +531,22 @@ impl Screen for Qbittorrent {
             |r, rect, i, focused| {
                 let t = &visible[i];
                 let g = grows[i];
-                // The focused row swells: a bigger card with slightly bigger text.
-                let rect = Rect::new(
-                    rect.x - 16. * g,
-                    rect.y - 7. * g,
-                    rect.w + 32. * g,
-                    rect.h + 14. * g,
+                // The focused row swells behind its text. Only the card changes size: text
+                // drawn at a new size jumps between rendered sizes instead of growing.
+                let card = Rect::new(
+                    rect.x - 10. * g,
+                    rect.y - 6. * g,
+                    rect.w + 20. * g,
+                    rect.h + 12. * g,
                 );
-                let (body, small) = (BODY * (1. + 0.1 * g), SMALL * (1. + 0.1 * g));
-                widgets::row(r, rect, focused);
+                widgets::row(r, card, focused);
                 let phase = t.phase();
                 widgets::fitted(
                     r,
                     rect.x + 28.,
                     rect.y + 12.,
                     &t.name,
-                    body,
+                    BODY,
                     Weight::Semibold,
                     TEXT,
                     rect.w - 560.,
@@ -519,7 +570,7 @@ impl Screen for Qbittorrent {
                     rect.x + 28.,
                     rect.y + 50.,
                     &detail,
-                    small,
+                    SMALL,
                     Weight::Regular,
                     MUTED,
                     rect.w - 560.,
@@ -529,7 +580,7 @@ impl Screen for Qbittorrent {
                     rect.right() - 28.,
                     rect.y + 12.,
                     phase.label(),
-                    small,
+                    SMALL,
                     Weight::Semibold,
                     phase_color(phase),
                 );
@@ -547,7 +598,7 @@ impl Screen for Qbittorrent {
                     rect.right() - 28.,
                     rect.y + 50.,
                     &speeds,
-                    small,
+                    SMALL,
                     Weight::Regular,
                     TEXT,
                 );
@@ -557,7 +608,7 @@ impl Screen for Qbittorrent {
                         rect.right() - 300.,
                         rect.y + 12.,
                         &eta(t.eta),
-                        small,
+                        SMALL,
                         Weight::Regular,
                         MUTED,
                     );

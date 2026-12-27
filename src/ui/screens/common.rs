@@ -381,9 +381,9 @@ pub fn list(
     }
     scroll.step();
     r.push_clip(Rect::new(
-        area.x - 12.,
+        area.x - 24.,
         area.y - 12.,
-        area.w + 24.,
+        area.w + 48.,
         area.h + 12.,
     ));
     // The focused row goes last, so one that grows is drawn over its neighbours.

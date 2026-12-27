@@ -188,6 +188,16 @@ pub struct Torrent {
     pub ratio: f64,
     pub seeds: i64,
     pub peers: i64,
+    /// Comma-separated, as qBittorrent sends them.
+    pub tags: String,
+    pub tracker: String,
+    pub save_path: String,
+    pub content_path: String,
+    /// Bytes moved for this torrent so far.
+    pub downloaded: i64,
+    pub uploaded: i64,
+    /// Size of all the files, whether or not they are selected (`size` is the selected ones).
+    pub total_size: i64,
 }
 
 impl Torrent {
@@ -249,6 +259,13 @@ pub fn overview(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Overview> {
                 ratio: f(v, "ratio"),
                 seeds: i(v, "num_seeds"),
                 peers: i(v, "num_leechs"),
+                tags: s(v, "tags"),
+                tracker: s(v, "tracker"),
+                save_path: s(v, "save_path"),
+                content_path: s(v, "content_path"),
+                downloaded: i(v, "downloaded"),
+                uploaded: i(v, "uploaded"),
+                total_size: i(v, "total_size"),
             })
             .collect(),
     })
@@ -286,6 +303,107 @@ pub fn totals(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Totals> {
             .unwrap_or_else(|_| f(state, "global_ratio")),
         free: i(state, "free_space_on_disk"),
     })
+}
+
+/// What the torrent's details page needs beyond the list: averages, pieces and dates.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Properties {
+    pub comment: String,
+    pub pieces_have: i64,
+    pub pieces_num: i64,
+    pub piece_size: i64,
+    /// Average speeds over the torrent's life, in bytes a second.
+    pub avg_down: i64,
+    pub avg_up: i64,
+    /// Unix seconds; completion is -1 until the torrent is complete.
+    pub added: i64,
+    pub completed: i64,
+}
+
+pub fn properties(t: &dyn Transport, c: &ServiceConfig, hash: &str) -> ApiResult<Properties> {
+    let v = ok_json(request(
+        t,
+        c,
+        Method::Get,
+        &format!("/api/v2/torrents/properties?hash={}", query_escape(hash)),
+        None,
+    )?)?;
+    Ok(Properties {
+        comment: s(&v, "comment"),
+        pieces_have: i(&v, "pieces_have"),
+        pieces_num: i(&v, "pieces_num"),
+        piece_size: i(&v, "piece_size"),
+        avg_down: i(&v, "dl_speed_avg"),
+        avg_up: i(&v, "up_speed_avg"),
+        added: i(&v, "addition_date"),
+        completed: i(&v, "completion_date"),
+    })
+}
+
+/// One file of a torrent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct File {
+    pub index: i64,
+    /// The path inside the torrent, with `/` between folders.
+    pub name: String,
+    pub size: i64,
+    /// 0 to 1.
+    pub progress: f64,
+    /// False when the file is set to "do not download".
+    pub wanted: bool,
+}
+
+pub fn files(t: &dyn Transport, c: &ServiceConfig, hash: &str) -> ApiResult<Vec<File>> {
+    let v = ok_json(request(
+        t,
+        c,
+        Method::Get,
+        &format!("/api/v2/torrents/files?hash={}", query_escape(hash)),
+        None,
+    )?)?;
+    Ok(list(&v)
+        .iter()
+        .enumerate()
+        .map(|(n, f)| File {
+            index: v_index(f, n),
+            name: s(f, "name"),
+            size: i(f, "size"),
+            progress: self::f(f, "progress"),
+            wanted: i(f, "priority") != 0,
+        })
+        .collect())
+}
+
+/// Older versions leave out `index`: the position in the list is the file's id then.
+fn v_index(file: &Value, position: usize) -> i64 {
+    file.get("index")
+        .and_then(Value::as_i64)
+        .unwrap_or(position as i64)
+}
+
+/// Selects (normal priority) or deselects (do not download) files of a torrent.
+pub fn set_wanted(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    hash: &str,
+    ids: &[i64],
+    wanted: bool,
+) -> ApiResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+    let form = format!(
+        "hash={}&id={}&priority={}",
+        query_escape(hash),
+        query_escape(&ids.join("|")),
+        i32::from(wanted)
+    );
+    let r = request(t, c, Method::Post, "/api/v2/torrents/filePrio", Some(&form))?;
+    if r.status / 100 != 2 {
+        return Err(explain(&r, NAME));
+    }
+    Ok(())
 }
 
 fn hashes(hash: Option<&str>) -> String {
@@ -437,6 +555,44 @@ mod tests {
                 .is_some_and(|b| b.as_str().unwrap().ends_with("|SID=x"))),
             "every call carries the session cookie"
         );
+    }
+
+    #[test]
+    fn reads_files_and_selects_them() {
+        let c = config_for("192.168.1.38");
+        store(&c, Some("SID=x".into()));
+        let fake = Fake::new()
+            .on(
+                Method::Get,
+                "/api/v2/torrents/files",
+                200,
+                r#"[{"index":0,"name":"Movie/a.mkv","size":100,"progress":0.5,"priority":1},
+                    {"index":1,"name":"Movie/Subs/en.srt","size":5,"progress":1,"priority":0}]"#,
+            )
+            .on(Method::Post, "/api/v2/torrents/filePrio", 200, "");
+        let files = files(&fake, &c, "abc").unwrap();
+        assert!(files[0].wanted && !files[1].wanted);
+        assert_eq!(files[1].name, "Movie/Subs/en.srt");
+        set_wanted(&fake, &c, "abc", &[0, 1], false).unwrap();
+        assert_eq!(
+            fake.called(Method::Post, "/api/v2/torrents/filePrio"),
+            Some(Some(json!("hash=abc&id=0%7C1&priority=0|SID=x")))
+        );
+    }
+
+    #[test]
+    fn reads_a_torrents_properties() {
+        let c = config_for("192.168.1.39");
+        store(&c, Some("SID=x".into()));
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v2/torrents/properties",
+            200,
+            r#"{"pieces_have":365,"pieces_num":1025,"piece_size":1048576,"dl_speed_avg":3000,"up_speed_avg":1000,"addition_date":1700000000,"completion_date":-1}"#,
+        );
+        let p = properties(&fake, &c, "abc").unwrap();
+        assert_eq!((p.pieces_have, p.pieces_num, p.avg_down), (365, 1025, 3000));
+        assert_eq!(p.completed, -1);
     }
 
     #[test]

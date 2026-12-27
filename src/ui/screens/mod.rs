@@ -15,6 +15,7 @@ pub mod person;
 pub mod pihole;
 pub mod popular;
 pub mod qbittorrent;
+pub mod qbittorrent_detail;
 pub mod radarr;
 pub mod recent;
 pub mod sabnzbd;

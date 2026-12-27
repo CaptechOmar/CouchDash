@@ -514,13 +514,23 @@ function qbittorrent(url, method, headers) {
   if (p === '/api/v2/sync/maindata') return { server_state: { alltime_dl: 18.2e12, alltime_ul: 31.5e12, global_ratio: '1.73', free_space_on_disk: 640e9 } };
   if (p === '/api/v2/transfer/info') return { dl_info_speed: 18_400_000, up_info_speed: 2_300_000, dl_info_data: 912e9, up_info_data: 1.4e12, connection_status: 'connected' };
   if (p === '/api/v2/torrents/info') {
-    const t = (hash, name, state, progress, dl, up, size, eta, category, ratio, seeds, peers) => ({ hash, name, state, progress, dlspeed: dl, upspeed: up, size, eta, category, ratio, num_seeds: seeds, num_leechs: peers });
+    const t = (hash, name, state, progress, dl, up, size, eta, category, ratio, seeds, peers) => ({ hash, name, state, progress, dlspeed: dl, upspeed: up, size, total_size: size, eta, category, ratio, num_seeds: seeds, num_leechs: peers, tags: '', tracker: 'udp://tracker.example.org:6969/announce', save_path: '/data', content_path: '/data/' + name, downloaded: Math.round(size * progress), uploaded: Math.round(size * ratio) });
     return [
       t('a1', 'Example.Linux.Distro.24.04.iso', 'downloading', 0.62, 12_400_000, 300_000, 5.8e9, 410, 'iso', 0.12, 38, 6),
       t('a2', 'Open.Movie.Project.2160p.mkv', 'downloading', 0.18, 6_000_000, 120_000, 23e9, 2900, 'movies', 0.01, 14, 3),
       t('a3', 'Public.Domain.Audiobook.Collection', 'stalledDL', 0.91, 0, 0, 1.2e9, 8640000, 'audio', 0.0, 0, 0),
       t('a4', 'Conference.Talks.2025.1080p', 'stalledUP', 1, 0, 1_900_000, 9.4e9, 8640000, 'video', 2.31, 22, 1),
       t('a5', 'Sample.Dataset.Archive.tar.zst', 'stoppedUP', 1, 0, 0, 3.1e9, 8640000, '', 1.05, 0, 0),
+    ];
+  }
+  if (p === '/api/v2/torrents/properties') return { pieces_have: 365, pieces_num: 1025, piece_size: 1048576, dl_speed_avg: 2_910_000, up_speed_avg: 1000, addition_date: 1_766_000_000, completion_date: -1 };
+  if (p === '/api/v2/torrents/files') {
+    const f = (index, name, size, progress, priority) => ({ index, name, size, progress, priority });
+    return [
+      f(0, 'Example.Movie.2026/Example.Movie.2026.1080p.mkv', 1.8e9, 0.4, 1),
+      f(1, 'Example.Movie.2026/Subs/English.srt', 76e3, 1, 1),
+      f(2, 'Example.Movie.2026/Subs/French.srt', 86e3, 1, 0),
+      f(3, 'Example.Movie.2026/poster.jpg', 120e3, 1, 1),
     ];
   }
   if (method === 'POST') return { __raw: '' };
