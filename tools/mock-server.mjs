@@ -486,7 +486,7 @@ function dashdot(url) {
   const wave = (a, b) => a + b * Math.sin(Date.now() / 4000);
   if (p === '/info') {
     return {
-      os: { distro: 'Ubuntu', release: '24.04', uptime: 7 * 86400 + 8 * 3600 + 1500 },
+      os: { distro: 'Ubuntu', release: '24.04', platform: 'linux', arch: 'x64', dash_version: '6.3.4', uptime: 7 * 86400 + 8 * 3600 + 1500 },
       cpu: { brand: 'Intel', model: 'Core i5-10500', cores: 6, threads: 12 },
       ram: { size: 16e9 },
       storage: [

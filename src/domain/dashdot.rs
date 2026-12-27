@@ -14,6 +14,11 @@ const NAME: &str = "dashdot";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
     pub os: String,
+    /// What the server runs, as dashdot names them: for choosing a logo.
+    pub platform: String,
+    pub distro: String,
+    pub arch: String,
+    pub dash_version: String,
     pub cpu: String,
     pub cores: i64,
     pub threads: i64,
@@ -191,7 +196,14 @@ pub fn info(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Info> {
     let network = v.get("network").unwrap_or(&Value::Null);
     let brand = s(cpu, "brand");
     let model = s(cpu, "model");
+    let (platform_name, distro_name) = (s(os, "platform"), distro.clone());
     Ok(Info {
+        platform: platform_name,
+        distro: distro_name,
+        arch: s(os, "arch"),
+        dash_version: Some(s(os, "dash_version"))
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| s(&v, "dash_version")),
         os: [distro, release]
             .into_iter()
             .filter(|p| !p.is_empty())
@@ -274,7 +286,7 @@ mod tests {
             Method::Get,
             "/info",
             200,
-            r#"{"os":{"distro":"Ubuntu","release":"24.04","uptime":90061.5},
+            r#"{"os":{"distro":"Ubuntu","release":"24.04","platform":"linux","arch":"x64","dash_version":"6.3.4","uptime":90061.5},
                 "network":{"interfaceSpeed":1000},
                 "cpu":{"brand":"Intel","model":"i5-10500","cores":6,"threads":12},
                 "ram":{"size":16000000000},
@@ -284,6 +296,8 @@ mod tests {
         );
         let i = info(&fake, &config()).unwrap();
         assert_eq!(i.os, "Ubuntu 24.04");
+        assert_eq!((i.arch.as_str(), i.dash_version.as_str()), ("x64", "6.3.4"));
+        assert_eq!(i.platform, "linux");
         assert_eq!(i.cpu, "Intel i5-10500");
         assert_eq!((i.cores, i.threads), (6, 12));
         assert_eq!(i.ram_total, 16e9);

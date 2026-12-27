@@ -44,7 +44,8 @@ Data sources and trademarks:
   the flags are under Apache-2.0 and the font under the SIL Open Font License 1.1
   (https://github.com/googlefonts/noto-emoji).
 - Material Design Icons (Pictogrammers), Apache-2.0: the CPU, memory, hard disk and
-  network icons (assets/ui-icons/mdi-*.png, licence in assets/ui-icons/LICENSE-mdi).
+  network icons (assets/ui-icons/mdi-*.png) and the system logos on the dashdot page
+  (assets/ui-icons/os-*.png, licence in assets/ui-icons/LICENSE-mdi).
 - The request, watchlist, Seerr, MySpeed, home, and sidebar calendar, dashdot and MySpeed icons (assets/ui-icons/request.png, watchlist.png
   seerr.png, myspeed.png and home.png) were supplied by the project owner; their original source and
   license are to be confirmed.

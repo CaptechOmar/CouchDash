@@ -116,34 +116,20 @@ impl Screen for Dashdot {
             Some(_) => ("Not reachable", RED),
             None => ("Live", ACCENT),
         };
-        let left = stats::pill(r, label, color);
-        let up =
-            (info.uptime > 0).then(|| format!("up {}", super::dash_cards::uptime(info.uptime)));
-        let about = [
-            info.os.as_str(),
-            info.cpu.as_str(),
-            up.as_deref().unwrap_or(""),
-        ]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-        widgets::fitted(
-            r,
-            content().x + 300.,
-            TOP + 33.,
-            &about,
-            SMALL,
-            Weight::Regular,
-            FAINT,
-            (left - content().x - 340.).max(200.),
-        );
+        stats::pill(r, label, color);
 
         let gap = 24.;
-        let w = (content().w - gap) / 2.;
+        let w = (content().w - 2. * gap) / 3.;
         let h = (1040. - 170. - gap) / 2.;
-        let cell = |col: f32, row: f32| {
-            Rect::new(content().x + col * (w + gap), 170. + row * (h + gap), w, h)
+        // Three columns: the system card, processor and memory above; storage, then the wider
+        // network card below.
+        let cell = |col: f32, row: f32, span: f32| {
+            Rect::new(
+                content().x + col * (w + gap),
+                170. + row * (h + gap),
+                w * span + gap * (span - 1.),
+                h,
+            )
         };
         let chart = |rect: Rect, body: f32| {
             Rect::new(
@@ -155,16 +141,11 @@ impl Screen for Dashdot {
         };
         let weight = Weight::Regular;
 
+        self.system(r, ctx, cell(0., 0., 1.), &info);
+
         // CPU
-        let rect = cell(0., 0.);
-        let body = widgets::card(
-            r,
-            ctx.icons,
-            rect,
-            "pulse-outline",
-            "From dashdot",
-            "Processor",
-        );
+        let rect = cell(1., 0., 1.);
+        let body = widgets::card(r, ctx.icons, rect, "mdi-cpu-64-bit", "", "Processor");
         let value = load.cpu.map_or("–".into(), |v| format!("{v:.0}%"));
         widgets::text(
             r,
@@ -204,15 +185,8 @@ impl Screen for Dashdot {
         stats::area_chart(r, chart(rect, body), &self.cpu, Some(100.), DASH_CPU);
 
         // Memory
-        let rect = cell(1., 0.);
-        let body = widgets::card(
-            r,
-            ctx.icons,
-            rect,
-            "layers-outline",
-            "From dashdot",
-            "Memory",
-        );
+        let rect = cell(2., 0., 1.);
+        let body = widgets::card(r, ctx.icons, rect, "mdi-memory", "", "Memory");
         let used = load.ram.map_or("–".into(), format::bytes);
         widgets::text(
             r,
@@ -230,15 +204,8 @@ impl Screen for Dashdot {
         stats::area_chart(r, chart(rect, body), &self.ram, Some(100.), DASH_MEMORY);
 
         // Storage: no history, a gauge per the total.
-        let rect = cell(0., 1.);
-        let body = widgets::card(
-            r,
-            ctx.icons,
-            rect,
-            "server-outline",
-            "From dashdot",
-            "Storage",
-        );
+        let rect = cell(0., 1., 1.);
+        let body = widgets::card(r, ctx.icons, rect, "mdi-harddisk", "", "Storage");
         let used = load.storage.map_or("–".into(), format::bytes);
         widgets::text(
             r,
@@ -280,15 +247,8 @@ impl Screen for Dashdot {
         }
 
         // Network
-        let rect = cell(1., 1.);
-        let body = widgets::card(
-            r,
-            ctx.icons,
-            rect,
-            "swap-vertical-outline",
-            "From dashdot",
-            "Network",
-        );
+        let rect = cell(1., 1., 2.);
+        let body = widgets::card(r, ctx.icons, rect, "mdi-lan", "", "Network");
         let down = load.down.map_or("–".into(), format::speed);
         let up = load.up.map_or("–".into(), format::speed);
         widgets::text(
@@ -313,5 +273,112 @@ impl Screen for Dashdot {
         let peak = self.down.iter().chain(&self.up).copied().fold(1., f64::max);
         stats::area_chart(r, area, &self.down, Some(peak), DASH_GREEN);
         stats::area_chart(r, area, &self.up, Some(peak), DASH_YELLOW);
+    }
+}
+
+impl Dashdot {
+    /// The system card: dashdot's own name, what it runs on, and the system's logo faded behind.
+    fn system(&self, r: &mut Renderer, ctx: &mut Ctx, rect: Rect, info: &dashdot::Info) {
+        widgets::frost(r, rect);
+        let size = (rect.h - 60.).min(rect.w - 40.).min(340.);
+        ctx.icons.draw(
+            r,
+            os_icon(&info.platform, &info.distro),
+            Rect::new(
+                rect.right() - size - 20.,
+                rect.y + (rect.h - size) / 2.,
+                size,
+                size,
+            ),
+            TEXT.alpha(0.07),
+        );
+        let x = rect.x + 30.;
+        widgets::text(r, x, rect.y + 28., "dash.", H2, Weight::Semibold, TEXT);
+        let word = r.measure("dash", H2, Weight::Semibold);
+        r.rounded(Rect::new(x, rect.y + 28. + H2 + 6., word, 4.), 2., DASH_CPU);
+        let up = if info.uptime > 0 {
+            let (d, h, m) = (
+                info.uptime / 86_400,
+                info.uptime % 86_400 / 3_600,
+                info.uptime % 3_600 / 60,
+            );
+            match (d, h) {
+                (0, 0) => format!("{m} minutes"),
+                (0, _) => format!("{h} hours {m} minutes"),
+                _ => format!("{d} days {h} hours {m} minutes"),
+            }
+        } else {
+            String::new()
+        };
+        let mut y = rect.y + 120.;
+        for (label, value) in [
+            ("OS", info.os.as_str()),
+            ("Arch", info.arch.as_str()),
+            ("Up since", up.as_str()),
+            ("Dash version", info.dash_version.as_str()),
+        ] {
+            if value.is_empty() {
+                continue;
+            }
+            widgets::text(r, x, y + 4., label, SMALL, Weight::Regular, MUTED);
+            widgets::fitted(
+                r,
+                x + 170.,
+                y,
+                value,
+                BODY,
+                Weight::Semibold,
+                TEXT,
+                rect.w - 170. - 60.,
+            );
+            y += 52.;
+        }
+    }
+}
+
+/// The logo for what dashdot runs on: the distribution if it is one of these, else the platform.
+fn os_icon(platform: &str, distro: &str) -> &'static str {
+    let name = format!("{distro} {platform}").to_lowercase();
+    for (word, icon) in [
+        ("raspbian", "os-raspberry-pi"),
+        ("raspberry", "os-raspberry-pi"),
+        ("mint", "os-linux-mint"),
+        ("ubuntu", "os-ubuntu"),
+        ("debian", "os-debian"),
+        ("fedora", "os-fedora"),
+        ("bazzite", "os-fedora"),
+        ("nobara", "os-fedora"),
+        ("arch", "os-arch"),
+        ("manjaro", "os-arch"),
+        ("centos", "os-centos"),
+        ("rocky", "os-redhat"),
+        ("alma", "os-redhat"),
+        ("red hat", "os-redhat"),
+        ("rhel", "os-redhat"),
+        ("freebsd", "os-freebsd"),
+        ("windows", "os-microsoft-windows"),
+        ("win32", "os-microsoft-windows"),
+        ("darwin", "os-apple"),
+        ("macos", "os-apple"),
+        ("android", "os-android"),
+    ] {
+        if name.contains(word) {
+            return icon;
+        }
+    }
+    "os-linux"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::os_icon;
+
+    #[test]
+    fn picks_a_logo_for_the_system() {
+        assert_eq!(os_icon("linux", "Ubuntu"), "os-ubuntu");
+        assert_eq!(os_icon("linux", "Bazzite"), "os-fedora");
+        assert_eq!(os_icon("linux", "Alpine Linux"), "os-linux");
+        assert_eq!(os_icon("win32", ""), "os-microsoft-windows");
+        assert_eq!(os_icon("darwin", ""), "os-apple");
     }
 }
