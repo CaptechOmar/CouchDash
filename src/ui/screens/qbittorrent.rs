@@ -57,7 +57,16 @@ impl Filter {
     }
 }
 
-pub(super) fn phase_color(phase: Phase) -> Color {
+/// The colour of a torrent's state: a finished one is green, not grey like a paused one.
+pub(super) fn tone(t: &Torrent) -> Color {
+    if t.done() {
+        ACCENT
+    } else {
+        phase_color(t.phase())
+    }
+}
+
+fn phase_color(phase: Phase) -> Color {
     match phase {
         Phase::Downloading => BLUE,
         Phase::Seeding => ACCENT,
@@ -232,7 +241,7 @@ impl Qbittorrent {
         }
         Menu::new(t.name.clone(), items).subtitle(format!(
             "{} · {}",
-            t.phase().label(),
+            t.label(),
             format::bytes(t.size as f64)
         ))
     }
@@ -579,10 +588,10 @@ impl Screen for Qbittorrent {
                     r,
                     rect.right() - 28.,
                     rect.y + 12.,
-                    phase.label(),
+                    t.label(),
                     SMALL,
                     Weight::Semibold,
-                    phase_color(phase),
+                    tone(t),
                 );
                 let speeds = if t.down > 0 || t.up > 0 {
                     format!(
@@ -617,7 +626,7 @@ impl Screen for Qbittorrent {
                     r,
                     Rect::new(rect.x + 28., rect.bottom() - 18., rect.w - 56., 8.),
                     t.progress,
-                    phase_color(phase),
+                    tone(t),
                 );
             },
         );

@@ -201,6 +201,20 @@ pub struct Torrent {
 }
 
 impl Torrent {
+    /// Stopped with everything downloaded: finished, not merely paused.
+    pub fn done(&self) -> bool {
+        self.phase() == Phase::Paused && self.progress >= 1.
+    }
+
+    /// The state as shown: "Done" for a finished torrent that is stopped.
+    pub fn label(&self) -> &'static str {
+        if self.done() {
+            "Done"
+        } else {
+            self.phase().label()
+        }
+    }
+
     pub fn phase(&self) -> Phase {
         Phase::of(&self.state)
     }
@@ -593,6 +607,21 @@ mod tests {
         let p = properties(&fake, &c, "abc").unwrap();
         assert_eq!((p.pieces_have, p.pieces_num, p.avg_down), (365, 1025, 3000));
         assert_eq!(p.completed, -1);
+    }
+
+    #[test]
+    fn a_stopped_finished_torrent_is_done() {
+        let mut t = Torrent {
+            state: "stoppedUP".into(),
+            progress: 1.,
+            ..Torrent::default()
+        };
+        assert_eq!(t.label(), "Done");
+        t.progress = 0.4;
+        assert_eq!(t.label(), "Paused");
+        t.state = "downloading".into();
+        t.progress = 1.;
+        assert_eq!(t.label(), "Downloading");
     }
 
     #[test]

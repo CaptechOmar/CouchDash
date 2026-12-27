@@ -1,11 +1,14 @@
 //! One torrent's details, drawn in the right two thirds of the qBittorrent page so the numbers
 //! on the left stay in view: an overview of its state and totals, and its files with a check box
 //! for each one to choose what gets downloaded.
+use std::collections::{HashMap, HashSet};
+
 use super::common::{list, list_move};
-use super::qbittorrent::phase_color;
+use super::qbittorrent::tone;
 use crate::core::config::ServiceKind;
 use crate::domain::qbittorrent::{self, File, Properties, Torrent};
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
+
 use crate::ui::{
     Ctx, Hit, Key, format,
     jobs::Loader,
@@ -40,6 +43,10 @@ pub struct Detail {
     buttons: bool,
     button: usize,
     scroll: Scroll,
+    /// Folders folded shut, by their path inside the torrent ("" is the root).
+    collapsed: HashSet<String>,
+    /// A click landed on a folder's arrow: the OK that follows folds it instead of ticking it.
+    arrow_click: bool,
 }
 
 impl Detail {
@@ -53,6 +60,8 @@ impl Detail {
             buttons: false,
             button: 0,
             scroll: Scroll::default(),
+            collapsed: HashSet::new(),
+            arrow_click: false,
         }
     }
 
@@ -101,7 +110,8 @@ impl Detail {
                 _ => Out::Stay,
             };
         }
-        let len = self.files.data.as_ref().map_or(0, Vec::len);
+        let rows = self.rows();
+        let len = rows.len();
         if self.buttons || len == 0 {
             match key {
                 Key::Back => return Out::Close,
@@ -125,13 +135,26 @@ impl Detail {
             return Out::Stay;
         }
         self.focus = self.focus.min(len - 1);
+        let row = &rows[self.focus];
         match key {
             Key::Up if self.focus == 0 => self.buttons = true,
+            Key::Right if row.folder => {
+                self.collapsed.remove(&row.path);
+            }
+            Key::Left if row.folder && row.open => {
+                self.collapsed.insert(row.path.clone());
+            }
             Key::Left | Key::Back => return Out::Close,
-            Key::Ok => {
-                if let Some(f) = self.files.data.as_ref().map(|v| v[self.focus].clone()) {
-                    self.select(ctx, vec![f.index], !f.wanted);
+            Key::Ok if self.arrow_click && row.folder => {
+                self.arrow_click = false;
+                if !self.collapsed.remove(&row.path) {
+                    self.collapsed.insert(row.path.clone());
                 }
+            }
+            Key::Ok => {
+                // A folder ticks or unticks everything inside it.
+                let (ids, wanted) = (row.ids.clone(), row.wanted < row.total);
+                self.select(ctx, ids, wanted);
             }
             other => {
                 if let Some(next) = list_move(self.focus, len, other) {
@@ -149,9 +172,10 @@ impl Detail {
                 self.button = hit.index;
                 true
             }
-            zone::CONTENT if self.tab == Tab::Content => {
+            zone::CONTENT | zone::ROWS if self.tab == Tab::Content => {
                 self.buttons = false;
                 self.focus = hit.index;
+                self.arrow_click = hit.zone == zone::ROWS;
                 true
             }
             _ => false,
@@ -218,7 +242,7 @@ impl Detail {
         // The progress card: the percentage, the speeds, the bar and the pieces.
         let card = Rect::new(area.x, area.y + 100., area.w, 124.);
         widgets::frost(r, card);
-        let color = phase_color(t.phase());
+        let color = tone(t);
         widgets::text(
             r,
             card.x + 24.,
@@ -274,7 +298,7 @@ impl Detail {
         let dash = |v: String| if v.is_empty() { "—".to_owned() } else { v };
         let after_props = |v: String| if have_props { v } else { "…".into() };
         let cells: [(&str, String, Color); 12] = [
-            ("State", t.phase().label().to_owned(), color),
+            ("State", t.label().to_owned(), color),
             (
                 "Category",
                 if t.category.is_empty() {
@@ -404,59 +428,84 @@ impl Detail {
             );
             return;
         }
-        self.focus = self.focus.min(files.len() - 1);
+        let rows = tree(&files, &self.collapsed);
+        self.focus = self.focus.min(rows.len().saturating_sub(1));
         let list_area = Rect::new(area.x, top + 100., area.w, 1040. - (top + 100.));
         let focused = (!self.buttons).then_some(self.focus);
+        // The folders' arrows, registered after the rows so a click on one lands on it.
+        let mut arrows: Vec<(Rect, usize)> = Vec::new();
         list(
             r,
             list_area,
-            files.len(),
+            rows.len(),
             focused,
             &mut self.scroll,
             ROW,
             |r, rect, i, focused| {
-                let f = &files[i];
+                let row = &rows[i];
                 widgets::row(r, rect, focused);
-                let box_rect = Rect::new(rect.x + 26., rect.y + rect.h / 2. - 22., 44., 44.);
-                if f.wanted {
+                let indent = row.depth as f32 * 36.;
+                if row.folder {
+                    let arrow =
+                        Rect::new(rect.x + 10. + indent, rect.y + rect.h / 2. - 24., 48., 48.);
+                    let icon = if row.open {
+                        "arrow-down-outline"
+                    } else {
+                        "chevron-forward-outline"
+                    };
+                    ctx.icons.draw(
+                        r,
+                        icon,
+                        Rect::new(arrow.x + 9., arrow.y + 9., 30., 30.),
+                        TEXT,
+                    );
+                    arrows.push((arrow, i));
+                }
+                let box_rect =
+                    Rect::new(rect.x + 62. + indent, rect.y + rect.h / 2. - 22., 44., 44.);
+                if row.wanted == row.total {
                     r.rounded(box_rect, 10., ACCENT);
                     ctx.icons.draw(r, "checkmark-outline", box_rect, BG);
+                } else if row.wanted > 0 {
+                    // Some of what is inside: a filled box with a bar, not a tick.
+                    r.rounded(box_rect, 10., ACCENT);
+                    r.rounded(
+                        Rect::new(box_rect.x + 11., box_rect.y + 19., 22., 6.),
+                        3.,
+                        BG,
+                    );
                 } else {
                     r.border(box_rect, 10., 3., MUTED);
                 }
-                let (folder, name) = f.name.rsplit_once('/').unwrap_or(("", &f.name));
-                let tint = if f.wanted { TEXT } else { MUTED };
+                let tint = if row.wanted > 0 { TEXT } else { MUTED };
+                let text_x = rect.x + 124. + indent;
+                let room = rect.w - 160. - indent;
                 widgets::fitted(
                     r,
-                    rect.x + 94.,
+                    text_x,
                     rect.y + 10.,
-                    name,
+                    &row.name,
                     BODY,
                     Weight::Semibold,
                     tint,
-                    rect.w - 130.,
+                    room,
                 );
-                let detail = if folder.is_empty() {
-                    format::bytes(f.size as f64)
-                } else {
-                    format!("{} · {folder}", format::bytes(f.size as f64))
-                };
                 widgets::fitted(
                     r,
-                    rect.x + 94.,
+                    text_x,
                     rect.y + 46.,
-                    &detail,
+                    &row.detail(),
                     SMALL,
                     Weight::Regular,
                     MUTED,
-                    rect.w - 270.,
+                    room - 140.,
                 );
                 widgets::text_right(
                     r,
                     rect.right() - 28.,
                     rect.y + 46.,
-                    &if f.wanted {
-                        format!("{:.0} %", f.progress * 100.)
+                    &if row.wanted > 0 {
+                        format!("{:.0} %", row.progress * 100.)
                     } else {
                         "Skipped".into()
                     },
@@ -464,17 +513,168 @@ impl Detail {
                     Weight::Regular,
                     MUTED,
                 );
-                if f.wanted {
+                if row.wanted > 0 {
                     widgets::progress(
                         r,
-                        Rect::new(rect.x + 94., rect.bottom() - 16., rect.w - 122., 8.),
-                        f.progress,
-                        if f.progress >= 1. { ACCENT } else { BLUE },
+                        Rect::new(text_x, rect.bottom() - 16., rect.right() - 28. - text_x, 8.),
+                        row.progress,
+                        if row.progress >= 1. { ACCENT } else { BLUE },
                     );
                 }
             },
         );
+        for (rect, i) in arrows {
+            crate::ui::hit(rect, zone::ROWS, i);
+        }
     }
+
+    fn rows(&self) -> Vec<Row> {
+        self.files
+            .data
+            .as_ref()
+            .map_or_else(Vec::new, |f| tree(f, &self.collapsed))
+    }
+}
+
+/// One line of the files list: a folder or a file.
+#[derive(Debug, PartialEq)]
+struct Row {
+    depth: usize,
+    name: String,
+    /// The folder's path inside the torrent ("" for the root); empty for files.
+    path: String,
+    folder: bool,
+    open: bool,
+    size: i64,
+    /// 0 to 1, over the selected files.
+    progress: f64,
+    wanted: usize,
+    total: usize,
+    /// The ids of the files in it (just its own for a file).
+    ids: Vec<i64>,
+    folders: usize,
+}
+
+impl Row {
+    fn detail(&self) -> String {
+        let size = format::bytes(self.size as f64);
+        if !self.folder {
+            return size;
+        }
+        let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+        let mut parts = Vec::new();
+        if self.folders > 0 {
+            parts.push(plural(self.folders, "folder"));
+        }
+        parts.push(plural(self.total, "file"));
+        format!("{size} · {}", parts.join(", "))
+    }
+}
+
+#[derive(Default)]
+struct Agg {
+    ids: Vec<i64>,
+    size: i64,
+    size_wanted: i64,
+    done: f64,
+    wanted: usize,
+    folders: usize,
+}
+
+/// The files as the folders they sit in, in order, leaving out whatever is inside a folded one.
+/// With any folder at all, a "(root)" row holds everything, as in the web interface.
+fn tree(files: &[File], collapsed: &HashSet<String>) -> Vec<Row> {
+    let mut order: Vec<&File> = files.iter().collect();
+    order.sort_by(|a, b| a.name.cmp(&b.name));
+    let nested = order.iter().any(|f| f.name.contains('/'));
+    // The folder paths above each file: the root, then each folder down to its own.
+    let above = |name: &str| -> Vec<String> {
+        let mut paths = Vec::new();
+        if nested {
+            paths.push(String::new());
+        }
+        let mut path = String::new();
+        let parts: Vec<&str> = name.split('/').collect();
+        for part in &parts[..parts.len() - 1] {
+            if !path.is_empty() {
+                path.push('/');
+            }
+            path.push_str(part);
+            paths.push(path.clone());
+        }
+        paths
+    };
+    let mut aggs: HashMap<String, Agg> = HashMap::new();
+    for f in &order {
+        let paths = above(&f.name);
+        for (n, path) in paths.iter().enumerate() {
+            if !aggs.contains_key(path) {
+                // A new folder: each folder above it gains one.
+                for parent in &paths[..n] {
+                    if let Some(a) = aggs.get_mut(parent) {
+                        a.folders += 1;
+                    }
+                }
+            }
+            let a = aggs.entry(path.clone()).or_default();
+            a.ids.push(f.index);
+            a.size += f.size;
+            if f.wanted {
+                a.wanted += 1;
+                a.size_wanted += f.size;
+                a.done += f.progress * f.size as f64;
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    let mut emitted: HashSet<String> = HashSet::new();
+    for f in &order {
+        let paths = above(&f.name);
+        let hidden = |upto: usize| paths[..upto].iter().any(|p| collapsed.contains(p));
+        for (n, path) in paths.iter().enumerate() {
+            if !emitted.insert(path.clone()) || hidden(n) {
+                continue;
+            }
+            let a = &aggs[path];
+            rows.push(Row {
+                depth: n,
+                name: if path.is_empty() {
+                    "(root)".into()
+                } else {
+                    path.rsplit('/').next().unwrap_or(path).to_owned()
+                },
+                path: path.clone(),
+                folder: true,
+                open: !collapsed.contains(path),
+                size: a.size,
+                progress: if a.size_wanted > 0 {
+                    a.done / a.size_wanted as f64
+                } else {
+                    0.
+                },
+                wanted: a.wanted,
+                total: a.ids.len(),
+                ids: a.ids.clone(),
+                folders: a.folders,
+            });
+        }
+        if !hidden(paths.len()) {
+            rows.push(Row {
+                depth: paths.len(),
+                name: f.name.rsplit('/').next().unwrap_or(&f.name).to_owned(),
+                path: String::new(),
+                folder: false,
+                open: false,
+                size: f.size,
+                progress: f.progress,
+                wanted: usize::from(f.wanted),
+                total: 1,
+                ids: vec![f.index],
+                folders: 0,
+            });
+        }
+    }
+    rows
 }
 
 /// A labelled value in a glass card.
@@ -530,6 +730,55 @@ mod tests {
             "tracker.example.org:6969"
         );
         assert_eq!(tracker_host(""), "");
+    }
+
+    fn file(index: i64, name: &str, wanted: bool) -> File {
+        File {
+            index,
+            name: name.into(),
+            size: 10,
+            progress: 0.5,
+            wanted,
+        }
+    }
+
+    #[test]
+    fn folders_nest_and_fold() {
+        let files = [
+            file(0, "Movie/a.mkv", true),
+            file(1, "Movie/Subs/en.srt", true),
+            file(2, "Movie/Subs/fr.srt", false),
+        ];
+        let rows = tree(&files, &HashSet::new());
+        let names: Vec<_> = rows.iter().map(|r| (r.depth, r.name.as_str())).collect();
+        assert_eq!(
+            names,
+            [
+                (0, "(root)"),
+                (1, "Movie"),
+                (2, "Subs"),
+                (3, "en.srt"),
+                (3, "fr.srt"),
+                (2, "a.mkv")
+            ]
+            .map(|(d, n)| (d, n))
+        );
+        let subs = &rows[2];
+        assert_eq!((subs.wanted, subs.total), (1, 2), "one of two is ticked");
+        assert_eq!(rows[0].folders, 2);
+        assert_eq!(rows[0].detail(), "30 B · 2 folders, 3 files");
+
+        let folded: HashSet<String> = ["Movie/Subs".to_owned()].into();
+        assert_eq!(tree(&files, &folded).len(), 4, "its files are hidden");
+        let all: HashSet<String> = [String::new()].into();
+        assert_eq!(tree(&files, &all).len(), 1, "only the root is left");
+    }
+
+    #[test]
+    fn a_flat_torrent_has_no_root() {
+        let rows = tree(&[file(0, "a.iso", true)], &HashSet::new());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].depth, 0);
     }
 
     #[test]
