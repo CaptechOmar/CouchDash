@@ -96,6 +96,47 @@ fn parse_options(argv: impl IntoIterator<Item = String>) -> Result<Options, Stri
     Ok(options)
 }
 
+/// An AppImage installs no desktop entry, so the task bar has no icon to show for it on Wayland
+/// (a window cannot carry its own icon there). Running as an AppImage, write the entry and the
+/// icon into the user's own folders, pointing at this file. It is rewritten only when it changes.
+#[cfg(all(target_os = "linux", not(feature = "webos")))]
+fn integrate_appimage() {
+    let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
+        return;
+    };
+    let Some(data) = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    else {
+        return;
+    };
+    let write = |path: PathBuf, bytes: &[u8]| {
+        if std::fs::read(&path).is_ok_and(|old| old == bytes) {
+            return;
+        }
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, bytes);
+    };
+    let exec = appimage
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=CouchDash\nComment=A dashboard for SABnzbd, Radarr, Sonarr, Seerr and more\nExec=\"{exec}\"\nIcon={APP_ID}\nCategories=AudioVideo;Video;Network;\nTerminal=false\nStartupWMClass={APP_ID}\n"
+    );
+    write(
+        data.join("applications").join(format!("{APP_ID}.desktop")),
+        entry.as_bytes(),
+    );
+    write(
+        data.join("icons/hicolor/512x512/apps")
+            .join(format!("{APP_ID}.png")),
+        include_bytes!("../packaging/linux/tv.captechomar.couchdash.png"),
+    );
+}
+
 fn assets_dir(explicit: Option<PathBuf>) -> PathBuf {
     if let Some(dir) = explicit {
         return dir;
@@ -283,6 +324,19 @@ fn run() -> Result<(), String> {
         }
         sdl2::hint::set("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
         sdl2::hint::set("SDL_VIDEO_ALLOW_SCREENSAVER", "1");
+    }
+
+    if !webos {
+        // A computer's task bar finds the icon by this name (the window class on X11, the app id
+        // on Wayland), matching it with the desktop entry.
+        // SAFETY: no other threads exist yet.
+        unsafe {
+            std::env::set_var("SDL_VIDEO_X11_WMCLASS", APP_ID);
+            std::env::set_var("SDL_VIDEO_WAYLAND_WMCLASS", APP_ID);
+        }
+        sdl2::hint::set("SDL_APP_ID", APP_ID);
+        #[cfg(all(target_os = "linux", not(feature = "webos")))]
+        integrate_appimage();
     }
 
     let storage = Storage::new(webos);
