@@ -495,7 +495,6 @@ function dashdot(url) {
         { size: 8e12, disks: [{ device: 'sdb', brand: 'Seagate IronWolf', type: 'HD' }] },
         { size: 5e11, disks: [{ device: 'nvme0n1', brand: 'Samsung 970 EVO', type: 'NVMe' }] },
       ],
-      network: { interfaceSpeed: 1000 },
     };
   }
   if (p === '/load/cpu') return [0, 1, 2, 3, 4, 5].map((core) => ({ core, load: Math.max(2, wave(24, 18) + core * 3), temp: 44 + core }));
