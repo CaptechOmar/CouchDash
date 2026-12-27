@@ -6,3 +6,4 @@ Exec=brewdash
 Icon=tv.captechomar.couchdash
 Categories=AudioVideo;Video;Network;
 Terminal=false
+StartupWMClass=tv.captechomar.couchdash
