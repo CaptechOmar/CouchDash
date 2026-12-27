@@ -488,7 +488,8 @@ function dashdot(url) {
     return {
       os: { distro: 'Ubuntu', release: '24.04', platform: 'linux', arch: 'x64', dash_version: '6.3.4', uptime: 7 * 86400 + 8 * 3600 + 1500 },
       cpu: { brand: 'Intel', model: 'Core i5-10500', cores: 6, threads: 12 },
-      ram: { size: 16e9 },
+      ram: { size: 16e9, layout: [{ brand: 'Corsair', type: 'DDR4', frequency: 2666 }] },
+      network: { type: 'Wired', interfaceSpeed: 1000, speedUp: 4_800_000, speedDown: 35_200_000 },
       storage: [
         { size: 4e12, disks: [{ device: 'sda', brand: 'WDC WD40EFRX', type: 'HD' }] },
         { size: 8e12, disks: [{ device: 'sdb', brand: 'Seagate IronWolf', type: 'HD' }] },

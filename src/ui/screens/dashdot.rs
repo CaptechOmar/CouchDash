@@ -141,6 +141,7 @@ impl Screen for Dashdot {
         // CPU
         let rect = cell(1., 0., 3.);
         let body = widgets::card(r, ctx.icons, rect, "mdi-cpu-64-bit", "", "Processor");
+        Self::title_note(r, rect, "Processor", &info.cpu);
         let value = load.cpu.map_or("–".into(), |v| format!("{v:.0}%"));
         // One line: the usage, the temperature and the cores sit on the same baseline.
         let line = body - 4.;
@@ -185,6 +186,12 @@ impl Screen for Dashdot {
         // Memory
         let rect = cell(2., 0., 3.);
         let body = widgets::card(r, ctx.icons, rect, "mdi-memory", "", "Memory");
+        let modules = [info.ram_brand.as_str(), info.ram_type.as_str()]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        Self::title_note(r, rect, "Memory", &modules);
         let used = load.ram.map_or("–".into(), format::bytes);
         widgets::text(
             r,
@@ -247,6 +254,17 @@ impl Screen for Dashdot {
         // Network
         let rect = cell(1., 1., 2.);
         let body = widgets::card(r, ctx.icons, rect, "mdi-lan", "", "Network");
+        let speed = |label: &str, v: f64| (v > 0.).then(|| format!("{label} {}", format::speed(v)));
+        let link = [
+            Some(info.net_type.clone()).filter(|t| !t.is_empty()),
+            speed("up", info.net_up),
+            speed("down", info.net_down),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        Self::title_note(r, rect, "Network", &link);
         let down = load.down.map_or("–".into(), format::speed);
         let up = load.up.map_or("–".into(), format::speed);
         widgets::text(
@@ -275,6 +293,27 @@ impl Screen for Dashdot {
 }
 
 impl Dashdot {
+    /// Grey detail at the right of a card's title line, in the size of the "of 16 GB" text. It
+    /// shrinks to what the title leaves free.
+    fn title_note(r: &mut Renderer, rect: Rect, title: &str, note: &str) {
+        if note.is_empty() {
+            return;
+        }
+        let free = rect.w - 84. - 30. - r.measure(title, CARD_TITLE, Weight::Regular) - 40.;
+        let w = r.measure(note, SMALL, Weight::Regular).min(free.max(0.));
+        let y = rect.y + 22. + 0.75 * (CARD_TITLE - SMALL);
+        widgets::fitted(
+            r,
+            rect.right() - 30. - w,
+            y,
+            note,
+            SMALL,
+            Weight::Regular,
+            MUTED,
+            w,
+        );
+    }
+
     /// The system card: dashdot's own name, what it runs on, and the system's logo faded behind.
     fn system(&self, r: &mut Renderer, ctx: &mut Ctx, rect: Rect, info: &dashdot::Info) {
         widgets::frost(r, rect);

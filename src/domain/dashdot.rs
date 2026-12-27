@@ -24,6 +24,9 @@ pub struct Info {
     pub threads: i64,
     /// Bytes.
     pub ram_total: f64,
+    /// The memory modules' makers and types, each listed once ("Corsair", "DDR4").
+    pub ram_brand: String,
+    pub ram_type: String,
     pub storage_total: f64,
     /// Seconds the server has been up.
     pub uptime: i64,
@@ -31,6 +34,11 @@ pub struct Info {
     pub drives: Vec<Drive>,
     /// What the network link can carry, in bytes per second. 0 when unknown.
     pub net_capacity: f64,
+    /// "Wired" or "Wireless" as dashdot reports it.
+    pub net_type: String,
+    /// The last speed test, in bytes per second. 0 when there is none.
+    pub net_up: f64,
+    pub net_down: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -220,12 +228,35 @@ pub fn info(t: &dyn Transport, c: &ServiceConfig) -> ApiResult<Info> {
             .get("ram")
             .and_then(|r| number(r, "size"))
             .unwrap_or_default(),
+        ram_brand: layout_values(v.get("ram"), "brand"),
+        ram_type: layout_values(v.get("ram"), "type"),
         storage_total: storage,
         uptime: os.get("uptime").and_then(Value::as_f64).unwrap_or(0.) as i64,
         drives,
         // The interface speed is in megabits per second.
         net_capacity: number(network, "interfaceSpeed").unwrap_or(0.).max(0.) * 125_000.,
+        net_type: s(network, "type"),
+        // The speed test results are in bits per second.
+        net_up: number(network, "speedUp").unwrap_or(0.).max(0.) / 8.,
+        net_down: number(network, "speedDown").unwrap_or(0.).max(0.) / 8.,
     })
+}
+
+/// A field of every entry in `ram.layout`, each different value once, joined with commas.
+fn layout_values(ram: Option<&Value>, key: &str) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for entry in ram
+        .and_then(|r| r.get("layout"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let value = s(entry, key);
+        if !value.is_empty() && !seen.contains(&value) {
+            seen.push(value);
+        }
+    }
+    seen.join(", ")
 }
 
 /// Connection test: what the server calls itself.
@@ -287,9 +318,9 @@ mod tests {
             "/info",
             200,
             r#"{"os":{"distro":"Ubuntu","release":"24.04","platform":"linux","arch":"x64","dash_version":"6.3.4","uptime":90061.5},
-                "network":{"interfaceSpeed":1000},
+                "network":{"interfaceSpeed":1000,"type":"Wired","speedUp":4800000,"speedDown":35200000},
                 "cpu":{"brand":"Intel","model":"i5-10500","cores":6,"threads":12},
-                "ram":{"size":16000000000},
+                "ram":{"size":16000000000,"layout":[{"brand":"Corsair","type":"DDR4"},{"brand":"Corsair","type":"DDR4"}]},
                 "storage":[{"size":1000,"disks":[{"device":"sda","brand":"Samsung SSD"}]},
                            {"raidName":"pool","disks":[{"size":500},{"size":250}]},
                            {"size":10}]}"#,
@@ -301,6 +332,14 @@ mod tests {
         assert_eq!(i.cpu, "Intel i5-10500");
         assert_eq!((i.cores, i.threads), (6, 12));
         assert_eq!(i.ram_total, 16e9);
+        assert_eq!(
+            (i.ram_brand.as_str(), i.ram_type.as_str()),
+            ("Corsair", "DDR4")
+        );
+        assert_eq!(
+            (i.net_type.as_str(), i.net_up, i.net_down),
+            ("Wired", 600_000., 4_400_000.)
+        );
         assert_eq!(i.storage_total, 1760.);
         assert_eq!(i.uptime, 90061);
         assert_eq!(i.net_capacity, 125e6);
