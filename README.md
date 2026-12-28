@@ -28,9 +28,9 @@ Everything talks to your own servers over your home network. Only the optional o
 - [Features](#features)
 - [Installing](#installing)
 - [First start: connecting your services](#first-start-connecting-your-services)
+- [Screens](#screens): [Dashboard](#dashboard), [Search](#search), [Calendar](#calendar), [Radarr](#radarr-1), [Sonarr](#sonarr-1), [Seerr](#seerr), [AdGuard Home](#adguard-home-1), [MySpeed](#myspeed-1), [dashdot](#dashdot-1), [qBittorrent](#qbittorrent-1), [SABnzbd](#sabnzbd-1), [Pi-hole](#pi-hole-1), [My sites](#my-sites), [Settings](#settings)
 - [Service setup guides](#service-setup-guides)
 - [Using the remote](#using-the-remote)
-- [Screens](#screens): [Dashboard](#dashboard), [Search](#search), [Calendar](#calendar), [Radarr](#radarr-1), [Sonarr](#sonarr-1), [Seerr](#seerr), [AdGuard Home](#adguard-home-1), [MySpeed](#myspeed-1), [dashdot](#dashdot-1), [qBittorrent](#qbittorrent-1), [SABnzbd](#sabnzbd-1), [Pi-hole](#pi-hole-1), [My sites](#my-sites), [Settings](#settings)
 - [Online lists](#online-lists)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and security](#privacy-and-security)
@@ -119,96 +119,6 @@ You can also edit every field on the TV: choose a service and use the on-screen 
 | **HTTPS** | Turn on if the service uses `https://`. |
 | **API key** | The service's API key (Pi-hole: app password or API token). |
 | **Proxy username and password** | Only if a reverse proxy in front of the service asks for a login. |
-
-## Service setup guides
-
-### SABnzbd
-
-1. **Address:** open SABnzbd in a browser on your computer and look at the address bar. Use your computer's local IP address, not `localhost`. The default port is **8080**.
-2. **API key:** in SABnzbd open **Config** (the gear) → **General** → **Security** and copy the **API Key**.
-3. **Listening address:** on the same page, check that SABnzbd listens on `0.0.0.0` (all addresses), not `localhost`, or other devices cannot reach it.
-4. **Test:** press **Save and test**. "Connected" shows the SABnzbd version.
-
-### Radarr
-
-1. **Address:** the address of the computer running Radarr. The default port is **7878**.
-2. **API key:** in Radarr open **Settings** → **General** → **Security** and copy the **API Key**. The key works even when Radarr asks for a login in the browser, so no username or password is needed.
-3. **Test:** press **Save and test**. "Connected" shows the Radarr version.
-
-### Sonarr
-
-1. **Address:** the address of the computer running Sonarr. The default port is **8989**.
-2. **API key:** in Sonarr open **Settings** → **General** → **Security** and copy the **API Key**.
-3. **Test:** press **Save and test**. "Connected" shows the Sonarr version and whether the newer v5 API is available. Sonarr v3, v4 and v5 all work.
-
-### Seerr, Overseerr or Jellyseerr
-
-1. **Address:** the address of the computer running Seerr. The default port is **5055**. If Seerr is served at the root of a reverse proxy, leave the port and base URL empty.
-2. **API key:** in Seerr open **Settings** → **General** and copy the **API Key**.
-3. **Test:** press **Save and test**.
-
-If Seerr's image caching is on, posters come from Seerr itself.
-
-### Pi-hole
-
-1. **Address:** the address of your Pi-hole, usually on port **80** with an empty base URL.
-2. **Password:**
-   - **Pi-hole v6:** in the Pi-hole web interface open **Settings** → **Web interface / API**, create an **app password** and use it here.
-   - **Pi-hole v5:** open **Settings** → **API** → **Show API token** and use the token.
-3. **Test:** press **Save and test**. CouchDash detects v5 or v6 by itself.
-
-### AdGuard Home
-
-1. **Address:** the address of the computer running AdGuard Home. The web interface port is usually **3000** (or **80** after setup).
-2. **Username and password:** the account you sign in to AdGuard Home with. These are the service's own login, not a proxy's.
-3. **Test:** press **Save and test**. "Connected" shows the AdGuard Home version.
-
-### MySpeed
-
-1. **Address:** the computer running MySpeed. The default port is **5216**.
-2. **Password:** leave empty unless you set one in MySpeed's settings.
-3. **Test:** press **Save and test**.
-
-### dashdot
-
-1. **Address:** the computer running dashdot. The default port is **3001**.
-2. dashdot has no login, so there is nothing else to fill in.
-3. **Test:** press **Save and test**. "Connected" shows the server's operating system.
-
-### qBittorrent
-
-1. **Address:** the computer running qBittorrent. The Web UI port is usually **8080**. Turn the Web UI on in qBittorrent's **Tools → Options → Web UI**.
-2. **Username and password:** the Web UI login. If you let this network in without a login (**Bypass authentication for clients in whitelisted IP subnets**), leave them empty.
-3. **Test:** press **Save and test**. "Connected" shows the qBittorrent version. After too many wrong passwords qBittorrent bans the TV's address for a while.
-
-### Behind a reverse proxy
-
-If all your apps share one address on port 80 or 443 and are told apart by path:
-
-| App | Port | Base URL |
-| --- | --- | --- |
-| SABnzbd | empty | `/sabnzbd` |
-| Sonarr | empty | `/sonarr` |
-| Radarr | empty | `/radarr` |
-| Seerr | empty | empty |
-
-Each app must also have its own **URL Base** set to the same path in its settings. If the proxy asks for a login, fill in the proxy username and password.
-
-## Using the remote
-
-| Key | What it does |
-| --- | --- |
-| **Arrows** | Move between items |
-| **OK** | Open or choose |
-| **Hold OK** (half a second) | Options for the screen or item: filters, sorting, moving or hiding dashboard cards, pausing |
-| **Back** | Go back. From a section, Back opens the side menu; pressing Back twice on the Dashboard closes the app |
-| **Play/Pause** | Pause or resume SABnzbd (on the dashboard and the SABnzbd screen) |
-| **Colour keys** | Same as holding OK, on remotes that have them |
-| **Magic Remote** | Point to select, click to open, scroll with the wheel |
-
-The side menu holds every section: Dashboard, Calendar, SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, My sites and Settings. AdGuard Home, MySpeed, dashdot and qBittorrent appear in it once you switch them on in Settings.
-
-Sections with tabs (SABnzbd, Radarr, Sonarr, Seerr) keep their options as the last tab as well.
 
 ## Screens
 
@@ -446,6 +356,96 @@ The left side lists each service with its address, connection state and version,
 **About CouchDash.** The version and licence, the TMDB notice and logo, and credits for the other data sources and open-source parts. **Back** closes it.
 
 ![About CouchDash](docs/screenshots/about.png)
+
+## Service setup guides
+
+### SABnzbd
+
+1. **Address:** open SABnzbd in a browser on your computer and look at the address bar. Use your computer's local IP address, not `localhost`. The default port is **8080**.
+2. **API key:** in SABnzbd open **Config** (the gear) → **General** → **Security** and copy the **API Key**.
+3. **Listening address:** on the same page, check that SABnzbd listens on `0.0.0.0` (all addresses), not `localhost`, or other devices cannot reach it.
+4. **Test:** press **Save and test**. "Connected" shows the SABnzbd version.
+
+### Radarr
+
+1. **Address:** the address of the computer running Radarr. The default port is **7878**.
+2. **API key:** in Radarr open **Settings** → **General** → **Security** and copy the **API Key**. The key works even when Radarr asks for a login in the browser, so no username or password is needed.
+3. **Test:** press **Save and test**. "Connected" shows the Radarr version.
+
+### Sonarr
+
+1. **Address:** the address of the computer running Sonarr. The default port is **8989**.
+2. **API key:** in Sonarr open **Settings** → **General** → **Security** and copy the **API Key**.
+3. **Test:** press **Save and test**. "Connected" shows the Sonarr version and whether the newer v5 API is available. Sonarr v3, v4 and v5 all work.
+
+### Seerr, Overseerr or Jellyseerr
+
+1. **Address:** the address of the computer running Seerr. The default port is **5055**. If Seerr is served at the root of a reverse proxy, leave the port and base URL empty.
+2. **API key:** in Seerr open **Settings** → **General** and copy the **API Key**.
+3. **Test:** press **Save and test**.
+
+If Seerr's image caching is on, posters come from Seerr itself.
+
+### Pi-hole
+
+1. **Address:** the address of your Pi-hole, usually on port **80** with an empty base URL.
+2. **Password:**
+   - **Pi-hole v6:** in the Pi-hole web interface open **Settings** → **Web interface / API**, create an **app password** and use it here.
+   - **Pi-hole v5:** open **Settings** → **API** → **Show API token** and use the token.
+3. **Test:** press **Save and test**. CouchDash detects v5 or v6 by itself.
+
+### AdGuard Home
+
+1. **Address:** the address of the computer running AdGuard Home. The web interface port is usually **3000** (or **80** after setup).
+2. **Username and password:** the account you sign in to AdGuard Home with. These are the service's own login, not a proxy's.
+3. **Test:** press **Save and test**. "Connected" shows the AdGuard Home version.
+
+### MySpeed
+
+1. **Address:** the computer running MySpeed. The default port is **5216**.
+2. **Password:** leave empty unless you set one in MySpeed's settings.
+3. **Test:** press **Save and test**.
+
+### dashdot
+
+1. **Address:** the computer running dashdot. The default port is **3001**.
+2. dashdot has no login, so there is nothing else to fill in.
+3. **Test:** press **Save and test**. "Connected" shows the server's operating system.
+
+### qBittorrent
+
+1. **Address:** the computer running qBittorrent. The Web UI port is usually **8080**. Turn the Web UI on in qBittorrent's **Tools → Options → Web UI**.
+2. **Username and password:** the Web UI login. If you let this network in without a login (**Bypass authentication for clients in whitelisted IP subnets**), leave them empty.
+3. **Test:** press **Save and test**. "Connected" shows the qBittorrent version. After too many wrong passwords qBittorrent bans the TV's address for a while.
+
+### Behind a reverse proxy
+
+If all your apps share one address on port 80 or 443 and are told apart by path:
+
+| App | Port | Base URL |
+| --- | --- | --- |
+| SABnzbd | empty | `/sabnzbd` |
+| Sonarr | empty | `/sonarr` |
+| Radarr | empty | `/radarr` |
+| Seerr | empty | empty |
+
+Each app must also have its own **URL Base** set to the same path in its settings. If the proxy asks for a login, fill in the proxy username and password.
+
+## Using the remote
+
+| Key | What it does |
+| --- | --- |
+| **Arrows** | Move between items |
+| **OK** | Open or choose |
+| **Hold OK** (half a second) | Options for the screen or item: filters, sorting, moving or hiding dashboard cards, pausing |
+| **Back** | Go back. From a section, Back opens the side menu; pressing Back twice on the Dashboard closes the app |
+| **Play/Pause** | Pause or resume SABnzbd (on the dashboard and the SABnzbd screen) |
+| **Colour keys** | Same as holding OK, on remotes that have them |
+| **Magic Remote** | Point to select, click to open, scroll with the wheel |
+
+The side menu holds every section: Dashboard, Calendar, SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, My sites and Settings. AdGuard Home, MySpeed, dashdot and qBittorrent appear in it once you switch them on in Settings.
+
+Sections with tabs (SABnzbd, Radarr, Sonarr, Seerr) keep their options as the last tab as well.
 
 ## Online lists
 
