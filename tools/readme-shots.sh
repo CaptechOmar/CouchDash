@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copies the screenshots the README uses from a tools/screenshots.sh run into docs/screenshots/.
-# Only CI screenshots (mock servers) belong in the README, never photos of a real TV.
+# The mock-server screenshots (.png) are refreshed from a CI run. The tv-*.jpg ones were captured
+# on a TV against real servers; this script leaves them alone, and any address in them must be blurred.
 #   sh tools/readme-shots.sh <screenshot-dir>
 set -eu
 ROOT=$(dirname "$(dirname "$(realpath "$0")")")

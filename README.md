@@ -9,17 +9,17 @@ It works with:
 | **SABnzbd** | Download queue, history, statistics, speed limits, news servers |
 | **Radarr** | Movie library, details, searches, adding movies, queue, calendar, server details |
 | **Sonarr** | Series, seasons and episodes, searches, adding series, queue, calendar, server details |
-| **Seerr** (Overseerr, Jellyseerr) | Discovery, search, requests, approvals, issues |
+| **Seerr** (Overseerr, Jellyseerr) | Discovery with genres, studios and networks, your watchlist, title and artist pages, search, requests, approvals, issues |
 | **Pi-hole** (v5 and v6) | Today's numbers, the last 24 hours, top lists, pausing blocking |
-| **AdGuard Home** | Today's numbers, the query history, top queried, blocked and clients, pausing protection |
+| **AdGuard Home** | Query statistics for 6 hours to 30 days, top queried, blocked and clients, turning protection off or pausing it |
 | **MySpeed** | Latest speed test, history chart, averages, running a test now, pausing the schedule |
-| **dashdot** | Live CPU, memory, storage and network cards for your server |
-| **qBittorrent** (v4 and v5) | Torrent list with speeds and progress, pause, resume and remove, alternative speed limits |
+| **dashdot** | Live CPU, memory, storage and network cards and a system card for your server |
+| **qBittorrent** (v4 and v5) | Torrent list with speeds and progress, a page of details and one to choose which files download, pause, resume and remove, alternative speed limits, session and all-time totals |
 | **TMDB, Trakt, TVmaze, AniList** | Optional "what's new" rows on the dashboard |
 
 Everything talks to your own servers over your home network. Only the optional online lists reach the internet.
 
-![The CouchDash dashboard](docs/screenshots/dashboard.png)
+![The CouchDash dashboard](docs/screenshots/tv-dashboard.jpg)
 
 > CouchDash runs on rooted LG TVs with the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel). It is not available in the LG Content Store.
 
@@ -30,7 +30,7 @@ Everything talks to your own servers over your home network. Only the optional o
 - [First start: connecting your services](#first-start-connecting-your-services)
 - [Service setup guides](#service-setup-guides)
 - [Using the remote](#using-the-remote)
-- [Screens](#screens): [Side menu](#side-menu), [Dashboard](#dashboard), [Search](#search), [Calendar](#calendar), [SABnzbd](#sabnzbd-1), [Radarr](#radarr-1), [Sonarr](#sonarr-1), [Seerr](#seerr), [Pi-hole](#pi-hole-1), [My sites](#my-sites), [Settings](#settings)
+- [Screens](#screens): [Side menu](#side-menu), [Dashboard](#dashboard), [Search](#search), [Calendar](#calendar), [SABnzbd](#sabnzbd-1), [Radarr](#radarr-1), [Sonarr](#sonarr-1), [Seerr](#seerr), [Pi-hole](#pi-hole-1), [AdGuard Home](#adguard-home-1), [MySpeed](#myspeed-1), [dashdot](#dashdot-1), [qBittorrent](#qbittorrent-1), [My sites](#my-sites), [Settings](#settings)
 - [Online lists](#online-lists)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and security](#privacy-and-security)
@@ -41,20 +41,21 @@ Everything talks to your own servers over your home network. Only the optional o
 
 ## Features
 
-- **Dashboard:** search and shortcuts, SABnzbd's two-week download chart beside Pi-hole, what is airing next, recently downloaded, pending requests, movies coming soon, missing movies, and "what's new" rows: trending, popular and upcoming movies and series (from Seerr when it is set up), the most anticipated titles, tonight's TV schedule and anime. Titles you already have are left out. Cards can be moved and hidden.
+- **Dashboard:** a featured popular title you can request or add to your watchlist, a server row with your CPU, memory, network and storage, cards for AdGuard Home, MySpeed and qBittorrent, recent Seerr requests, SABnzbd's two-week download chart beside Pi-hole, what is airing next, recently downloaded, movies coming soon, missing movies, and "what's new" rows: trending, popular and upcoming movies and series (from Seerr when it is set up), the most anticipated titles, tonight's TV schedule and anime. Titles you already have are left out. Cards can be moved and hidden.
 - **Search:** one search across your Radarr and Sonarr libraries, plus new titles to add or request.
 - **Calendar:** upcoming episodes and movie releases (cinema, digital, physical) in one list, by day.
 - **SABnzbd:** pause and resume everything or single downloads, reorder, change priority, delete; retry or delete history; pause for a set time; limit speed; add an NZB by address; turn news servers on and off.
 - **Radarr:** library grid with filters, sorting and an A–Z quick jump, movie details with monitoring, automatic and interactive searches, history and deletion, queue, calendar, missing movies, adding movies with your own quality profiles, and server details.
 - **Sonarr:** the same for series (A–Z quick jump included), plus seasons and episodes with per-season and per-episode searches and monitoring.
-- **Seerr:** discovery rows, search, requests with a season picker, approving, declining and deleting requests, and replying to or resolving issues.
+- **Seerr:** discovery rows with your watchlist, genres, studios and networks, a **See more** card that opens the whole list, title pages with cast, recommendations and scores, artist pages with their films and series, search, requests with a season picker, approving, declining and deleting requests, and replying to or resolving issues.
 - **Pi-hole:** queries and blocks today, a 24-hour chart, top blocked domains and top clients, and pausing blocking for 5 minutes, 30 minutes or an hour.
-- **AdGuard Home:** queries, blocked share and average response time, a 24-hour chart, top queried and blocked domains and top clients, and pausing protection for 5 minutes, 30 minutes or an hour.
+- **AdGuard Home:** queries, blocked ads, threats and adult websites, the average processing time, top clients, top queried and blocked domains, statistics for the last 6 hours, 24 hours, 7 days or 30 days, and turning protection off or pausing it for 30 seconds, a minute, 10 minutes or an hour.
 - **MySpeed:** the latest download, upload and ping, a chart of recent tests, averages, **Run a test now** and pausing or resuming the schedule.
-- **dashdot:** processor, memory, storage and network at a glance, with live charts that fill in while the screen is open.
-- **qBittorrent:** every torrent with its state, progress, speed and time left; **OK** pauses, resumes or removes one (with or without its files); pause or resume all; switch the alternative speed limits; filter by state.
+- **dashdot:** a system card (operating system, uptime, version, with its logo), processor, memory, storage and network at a glance, with live charts that fill in while the screen is open.
+- **qBittorrent:** speeds, session and all-time totals, ratio and free space beside every torrent with its state, progress and speed; **OK** opens a torrent's **Overview** (state, tracker, ratio, pieces, paths) or **Content** (its folders and files, each with a check box to choose what downloads), or pauses, resumes or removes it (with or without its files); pause or resume all; switch the alternative speed limits; filter by state.
 - **My sites:** your own pages on the local network (a router, a NAS, a custom dashboard), opened in the TV's browser.
 - **Settings:** each service with its connection state, free space on Radarr's and Sonarr's root folders, server health checks, the online list keys, the age-rating country, and an About page with the data-source credits.
+- **On-screen keyboard:** QWERTY with a number row, Shift and caps lock, and a symbols page, over a frosted blur of the screen behind it.
 - **Phone setup:** scan a QR code to type addresses, keys and search text on your phone instead of the remote.
 - **Magic Remote:** point, click and scroll, as well as the arrow keys.
 
@@ -211,7 +212,7 @@ Sections with tabs (SABnzbd, Radarr, Sonarr, Seerr) keep their options as the la
 
 ## Screens
 
-Every screenshot below is taken by `tools/screenshots.sh` against the mock servers in `tools/mock-server.mjs`, so the titles, numbers and addresses in them are made up.
+The screenshots named `tv-*` were taken on a TV against real servers; the client addresses in the AdGuard Home one are blurred. The others come from `tools/screenshots.sh`, which runs the app against the mock servers in `tools/mock-server.mjs`, so the titles, numbers and addresses in those are made up.
 
 ### Side menu
 
@@ -221,11 +222,11 @@ Press **Back** or **Left** at the left edge of any section to open the side menu
 
 ### Dashboard
 
-![The dashboard](docs/screenshots/dashboard.png)
+![The dashboard](docs/screenshots/tv-dashboard.jpg)
 
 CouchDash opens on the dashboard, a column of cards. **Up** and **Down** move between cards, **Left** and **Right** move inside a card, and **OK** opens what is focused. Cards for services you have not set up do not appear; instead a card at the bottom offers to set them up (**OK** goes to Settings).
 
-Each card's header is one line: where the data comes from, then what the card shows ("From Seerr • Trending movies this week"). Under each poster is the title (up to two lines) and the year with the age rating, for example "2024 · 12A".
+Each card has a heading. Under each poster is the title (up to two lines) and the year with the age rating, for example "2024 · 12A".
 
 | Card | What it shows | OK |
 | --- | --- | --- |
@@ -235,14 +236,18 @@ Each card's header is one line: where the data comes from, then what the card sh
 | **Recently downloaded** | The latest imports from Radarr and Sonarr. | Opens the movie or series. |
 | **Pending requests** | Seerr requests waiting for approval. | Approve, decline or delete. |
 | **Coming soon** | Radarr movies with a cinema, digital or disc release in the next 90 days. | Opens the movie. |
+| **Server** | dashdot's CPU (with temperature), memory, network and storage, with the operating system and uptime beside the heading. | Opens dashdot. |
+| **AdGuard Home, MySpeed, qBittorrent** | A summary card for each: queries and blocked share with a chart, the latest speed test, or the current speeds with what is downloading and seeding. | Opens the service. |
 | **Online rows** | Trending, popular and upcoming movies and series, the most anticipated titles, tonight's TV and anime (see [Online lists](#online-lists)). Titles you already have are left out. | Opens a detail page (below). |
 | **Missing movies** | Monitored Radarr movies without a file. | Opens the movie. |
+
+![The server row, AdGuard Home and MySpeed on the dashboard](docs/screenshots/tv-dashboard-server.jpg)
+
+![Recent requests and qBittorrent on the dashboard](docs/screenshots/tv-dashboard-requests.jpg)
 
 ![Online rows on the dashboard](docs/screenshots/dashboard-rows.png)
 
 **Adding from a row.** For a title you do not have, **OK** opens a detail page with the poster, year, age rating, runtime, genres and overview, and one button: **Add to Radarr…** or **Add to Sonarr…**, which asks for the quality profile and root folder. A title you already have shows **Open in library** instead. Without Radarr or Sonarr, the title opens in Seerr to request it.
-
-![Adding a movie from a dashboard row](docs/screenshots/dashboard-add-movie.png)
 
 **Arranging the dashboard.** **Hold OK** on a card:
 
@@ -266,9 +271,7 @@ Choose the search bar on the dashboard and type with the on-screen keyboard (or 
 
 **Up** and **Down** move between rows, **Left** and **Right** along a row, **Back** returns to the dashboard.
 
-**The on-screen keyboard.** Arrows move over the letters, **OK** types one. The bottom row has **Space**, **Delete**, **Clear**, **Phone** (type on your phone instead) and **Done**. **Play/Pause** also submits, **Back** cancels.
-
-![The on-screen keyboard](docs/screenshots/keyboard.png)
+**The on-screen keyboard.** A QWERTY keyboard with a number row. Arrows move over the keys, **OK** types one. **Shift** capitalises the next letter; press it twice for caps lock and a third time to turn it off. **?123** switches to a page of symbols (`! @ # $ % ^ & * ( ) - _ = + [ ] { } \ | ~ ; : " , < > ?`) and **ABC** switches back. The bottom rows have **Space**, `@ . / -`, **Clear**, **Phone** (type on your phone instead) and **Done**. **Play/Pause** also submits, **Back** cancels. The page behind is blurred while it is open.
 
 ### Calendar
 
@@ -296,7 +299,7 @@ The top row shows the speed, what is left, the time left and free space. The tab
 
 ### Radarr
 
-![The Radarr library](docs/screenshots/radarr.png)
+![The Radarr library](docs/screenshots/tv-radarr.jpg)
 
 The header shows how many movies you have, how many are downloaded and missing, and the size on disk. The tabs are **Library**, **Queue**, **Calendar**, **History**, **Missing**, **System** and **Options**.
 
@@ -306,6 +309,9 @@ The header shows how many movies you have, how many are downloaded and missing, 
 - **History:** recent grabs, imports and failures.
 - **Missing:** monitored movies without a file. **OK** opens the movie.
 - **System:** Radarr's version, branch, uptime, operating system, runtime and database, disk space, root folders and health checks.
+
+  ![Radarr's System tab](docs/screenshots/tv-radarr-system.jpg)
+
 - **Options** (or **hold OK** anywhere): **Add a movie**, **Filter** (all, downloaded, missing, monitored, unmonitored), **Sort** (title, recently added, year, size on disk, rating), **Update library** and **Search all missing movies**.
 
 **A–Z jump.** When the library is sorted by title, an A–Z column runs down the right edge. Press **Right** at the end of a row to enter it, then **Up** and **Down** jump the grid to the first title with that letter (letters with no titles are skipped). **OK** or **Left** goes back to the grid. With the Magic Remote, point at a letter to jump.
@@ -324,7 +330,7 @@ The header shows how many movies you have, how many are downloaded and missing, 
 
 ### Sonarr
 
-![The Sonarr library](docs/screenshots/sonarr.png)
+![The Sonarr library](docs/screenshots/tv-sonarr.jpg)
 
 Sonarr works like Radarr, with the same tabs (Library, Queue, Calendar, History, Missing, System, Options) and the same A–Z jump. The header shows series, episodes downloaded and the size on disk. Posters show how many episodes are missing. The calendar covers the next 30 days, and **Missing** lists missing episodes.
 
@@ -340,14 +346,28 @@ Sonarr works like Radarr, with the same tabs (Library, Queue, Calendar, History,
 
 ### Seerr
 
-![Seerr discovery](docs/screenshots/seerr.png)
+![Seerr discovery](docs/screenshots/tv-seerr.jpg)
 
 The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 
-- **Discover:** rows of trending, popular and upcoming movies and series. Posters say **Available** or **Requested** when they are. **OK** opens the title's page: a movie asks to confirm the request, a series opens a season picker (**OK** ticks seasons, then **Request N season(s)**).
-- **Requests:** every request with who asked and its state. **Hold OK** switches between all requests and pending only. **OK** offers **Approve** and **Decline** (pending requests) and **Delete request**.
+- **Discover:** rows of recently added titles, recent requests, your watchlist, trending, popular and upcoming movies and series, then genres, studios and networks. Posters say **Available** or **Requested** when they are. The last card of a row, **See more**, opens the whole list as a grid that keeps loading as you scroll; genres, studios and networks open the same kind of grid. **OK** on a poster opens the title's page.
+- **Requests:** every request with who asked and its state. A request that is being processed shows its download progress in the **Processing** label. **Hold OK** switches between all requests and pending only. **OK** offers **Approve** and **Decline** (pending requests) and **Delete request**.
 - **Issues:** open issues. **OK** offers **Reply** (type a comment) and **Mark as resolved**.
 - **Search:** opens the keyboard and shows matching movies and series.
+
+![Your watchlist and trending in Seerr](docs/screenshots/tv-seerr-watchlist.jpg)
+
+![Upcoming movies and studios](docs/screenshots/tv-seerr-studios.jpg)
+
+**Title page.** Poster, rating, runtime, genres, status, tagline and overview, buttons to add the title to your **Watchlist** and to request it (a movie asks you to confirm; a series opens a season picker where **OK** ticks seasons, then **Request N season(s)**), the crew, keywords, scores from TMDB and Rotten Tomatoes, release details, then the cast, recommendations and similar titles.
+
+![A movie in Seerr](docs/screenshots/tv-seerr-movie.jpg)
+
+![A series in Seerr](docs/screenshots/tv-seerr-series.jpg)
+
+**Cast and artists.** **OK** on a cast member opens their page: photo, birth date and place, other names, an expandable biography and everything they appeared in as a grid you can filter by **All**, **Movies** or **Series**. Under the focused poster it says the year and the role ("2006 as Jack Sparrow").
+
+![The cast of a movie](docs/screenshots/tv-seerr-cast.jpg)
 
 ![Seerr requests](docs/screenshots/seerr-requests.png)
 
@@ -360,6 +380,44 @@ The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 Queries and blocks today, the share blocked, domains on blocklists and active clients, a chart of the last 24 hours (blocked against all queries), the top blocked domains and the top clients. The corner shows the API version and whether blocking is on.
 
 The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off** blocking; while it is paused or off, one button turns it back on. **Left** and **Right** move between buttons, **OK** chooses. Works with Pi-hole v5 and v6.
+
+### AdGuard Home
+
+![AdGuard Home](docs/screenshots/tv-adguard.jpg)
+
+The **Protection** switch turns protection on or off: **OK** on it opens a menu to turn it on, or to pause it for 30 seconds, a minute, 10 minutes or an hour. **Refresh statistics** reloads the numbers, and the period button (**Last 30 days** in the picture) opens a menu of **6 hours**, **24 hours**, **7 days** and **30 days**. Changing the period changes how long AdGuard Home keeps its statistics, so shortening it can discard older numbers.
+
+Below are four cards with a small chart each (DNS queries, blocked ads, blocked threats and blocked adult websites), the general statistics with the average processing time, and the top clients, top queried domains, top blocked domains and top upstreams further down.
+
+### MySpeed
+
+![MySpeed](docs/screenshots/tv-myspeed.jpg)
+
+**Run a test now** starts a speed test, **Pause schedule** (or **Resume schedule**) stops and restarts the scheduled tests, and the period button picks how far back the statistics go. Below are an overview of the period and the last test, charts of speed, test duration and ping, rings for failed and manual tests, and the minimum, maximum and average download and upload speeds.
+
+### dashdot
+
+![dashdot](docs/screenshots/tv-dashdot.jpg)
+
+dashdot's own system card (operating system, architecture, uptime and dashdot's version) with the logo of the system it runs on faded behind it, then processor (usage, temperature, cores and threads), memory (brand and type), storage with each drive, and network (type, the last speed test and live up and down charts). The charts fill in while the screen is open.
+
+### qBittorrent
+
+![qBittorrent](docs/screenshots/tv-qbittorrent.jpg)
+
+The left third shows the download and upload speeds, torrents downloading now and in total, what has been downloaded and uploaded this session and over all time, the global ratio and the free space on the default save path. The right two thirds hold **Pause all**, **Resume all**, **Alternative speeds** and the torrent list, which stays beside those numbers on every page. The corner shows qBittorrent's version and the connection.
+
+**Hold OK** (or the options key) picks a filter: **All torrents**, **Downloading**, **Seeding**, **Paused** or **Stalled or failed**. The focused torrent grows a little. A stopped torrent that has finished says **Done** instead of **Paused**.
+
+**OK** on a torrent opens its menu: **Overview**, **Content**, **Pause** or **Resume**, and **Remove, keep files** or **Remove and delete files**.
+
+**Overview** shows the name and hash, the progress bar with the speeds and pieces, then the state, category, tracker, tags, selected files and size, ratio, downloaded and uploaded, average speeds, date added and the save and content paths. **Back** or **Left** returns to the list.
+
+![A torrent's overview](docs/screenshots/tv-qbittorrent-overview.jpg)
+
+**Content** shows the torrent's folders and files like qBittorrent's web page. **Right** opens a folder and **Left** folds it away. **OK** ticks or unticks a file; on a folder it ticks or unticks everything inside, and a box with a bar in it means only some of it is ticked. Unticked files are skipped. **Select all** and **Deselect all** are above the list.
+
+![A torrent's files](docs/screenshots/tv-qbittorrent-content.jpg)
 
 ### My sites
 
@@ -534,6 +592,9 @@ You may use, change and share it, including in your own projects, as long as you
 - Build scripts and webOS integration adapted from [Luma](https://github.com/ecklf/lg-luma) (MIT).
 - [Inter](https://rsms.me/inter/) font (SIL Open Font License 1.1).
 - [Ionicons](https://ionic.io/ionicons) (MIT).
-- The TMDB logo, which is TMDB's trademark and not covered by this license.
+- [Font Awesome Free](https://fontawesome.com/license/free) icons (CC BY 4.0): the system logos on the dashdot page.
+- [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache-2.0): the processor, memory, disk and network icons.
+- Flag images from [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (Apache-2.0).
+- The TMDB, Rotten Tomatoes and Fandango logos, which are their owners' trademarks and are not covered by this license.
 
 CouchDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, AdGuard Home, MySpeed, dashdot, qBittorrent, TMDB, Trakt, TVmaze, AniList or LG.
