@@ -30,7 +30,7 @@ Everything talks to your own servers over your home network. Only the optional o
 - [First start: connecting your services](#first-start-connecting-your-services)
 - [Service setup guides](#service-setup-guides)
 - [Using the remote](#using-the-remote)
-- [Screens](#screens): [Side menu](#side-menu), [Dashboard](#dashboard), [Search](#search), [Calendar](#calendar), [SABnzbd](#sabnzbd-1), [Radarr](#radarr-1), [Sonarr](#sonarr-1), [Seerr](#seerr), [Pi-hole](#pi-hole-1), [AdGuard Home](#adguard-home-1), [MySpeed](#myspeed-1), [dashdot](#dashdot-1), [qBittorrent](#qbittorrent-1), [My sites](#my-sites), [Settings](#settings)
+- [Screens](#screens): [Dashboard](#dashboard), [Search](#search), [Calendar](#calendar), [Radarr](#radarr-1), [Sonarr](#sonarr-1), [Seerr](#seerr), [AdGuard Home](#adguard-home-1), [MySpeed](#myspeed-1), [dashdot](#dashdot-1), [qBittorrent](#qbittorrent-1), [SABnzbd](#sabnzbd-1), [Pi-hole](#pi-hole-1), [My sites](#my-sites), [Settings](#settings)
 - [Online lists](#online-lists)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and security](#privacy-and-security)
@@ -214,12 +214,6 @@ Sections with tabs (SABnzbd, Radarr, Sonarr, Seerr) keep their options as the la
 
 The screenshots named `tv-*` were taken on a TV against real servers; the client addresses in the AdGuard Home one are blurred. The others come from `tools/screenshots.sh`, which runs the app against the mock servers in `tools/mock-server.mjs`, so the titles, numbers and addresses in those are made up.
 
-### Side menu
-
-![The side menu](docs/screenshots/rail.png)
-
-Press **Back** or **Left** at the left edge of any section to open the side menu. **Up** and **Down** pick a section, **OK** or **Right** opens it. **Back** in the side menu returns to the Dashboard; on the Dashboard, pressing **Back** twice closes the app.
-
 ### Dashboard
 
 ![The dashboard](docs/screenshots/tv-dashboard.jpg)
@@ -281,21 +275,6 @@ Upcoming episodes (from Sonarr, the next month) and movie releases (from Radarr,
 
 - **Up** and **Down** scroll, **OK** opens the series or movie.
 - **Hold OK** chooses what to show: **Everything**, **Episodes only** or **Movies only**.
-
-### SABnzbd
-
-![The SABnzbd queue](docs/screenshots/sabnzbd.png)
-
-The top row shows the speed, what is left, the time left and free space. The tabs are **Queue**, **History**, **Statistics** and **Options**; **Up** from a list goes to the tabs, **Left** and **Right** switch tabs. **Play/Pause** pauses or resumes all downloads anywhere on this screen.
-
-- **Queue:** each download with its category, priority, size, progress and time left. **OK** offers **Pause** or **Resume**, **Move up**, **Move down**, **Move to top**, **Move to bottom**, **Priority** and **Delete** (removes the download with its files, after asking).
-- **History:** finished and failed downloads. **OK** offers **Retry** (failed downloads only) and **Delete from history**.
-- **Statistics:** downloaded today, this week, this month and in total, a chart of the last two weeks, and your news servers. **OK** on a server turns it on or off.
-- **Options** (or **hold OK** anywhere): pause or resume all downloads, pause for 30 minutes, 1 hour or 3 hours, limit the speed to 75 %, 50 % or 25 % (or no limit), and **Add NZB by URL**.
-
-![SABnzbd statistics and news servers](docs/screenshots/sabnzbd-stats.png)
-
-![SABnzbd options](docs/screenshots/sabnzbd-options.png)
 
 ### Radarr
 
@@ -373,14 +352,6 @@ The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 
 ![Requesting seasons](docs/screenshots/seerr-season-picker.png)
 
-### Pi-hole
-
-![Pi-hole](docs/screenshots/pihole.png)
-
-Queries and blocks today, the share blocked, domains on blocklists and active clients, a chart of the last 24 hours (blocked against all queries), the top blocked domains and the top clients. The corner shows the API version and whether blocking is on.
-
-The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off** blocking; while it is paused or off, one button turns it back on. **Left** and **Right** move between buttons, **OK** chooses. Works with Pi-hole v5 and v6.
-
 ### AdGuard Home
 
 ![AdGuard Home](docs/screenshots/tv-adguard.jpg)
@@ -418,6 +389,29 @@ The left third shows the download and upload speeds, torrents downloading now an
 **Content** shows the torrent's folders and files like qBittorrent's web page. **Right** opens a folder and **Left** folds it away. **OK** ticks or unticks a file; on a folder it ticks or unticks everything inside, and a box with a bar in it means only some of it is ticked. Unticked files are skipped. **Select all** and **Deselect all** are above the list.
 
 ![A torrent's files](docs/screenshots/tv-qbittorrent-content.jpg)
+
+### SABnzbd
+
+![The SABnzbd queue](docs/screenshots/sabnzbd.png)
+
+The top row shows the speed, what is left, the time left and free space. The tabs are **Queue**, **History**, **Statistics** and **Options**; **Up** from a list goes to the tabs, **Left** and **Right** switch tabs. **Play/Pause** pauses or resumes all downloads anywhere on this screen.
+
+- **Queue:** each download with its category, priority, size, progress and time left. **OK** offers **Pause** or **Resume**, **Move up**, **Move down**, **Move to top**, **Move to bottom**, **Priority** and **Delete** (removes the download with its files, after asking).
+- **History:** finished and failed downloads. **OK** offers **Retry** (failed downloads only) and **Delete from history**.
+- **Statistics:** downloaded today, this week, this month and in total, a chart of the last two weeks, and your news servers. **OK** on a server turns it on or off.
+- **Options** (or **hold OK** anywhere): pause or resume all downloads, pause for 30 minutes, 1 hour or 3 hours, limit the speed to 75 %, 50 % or 25 % (or no limit), and **Add NZB by URL**.
+
+![SABnzbd statistics and news servers](docs/screenshots/sabnzbd-stats.png)
+
+![SABnzbd options](docs/screenshots/sabnzbd-options.png)
+
+### Pi-hole
+
+![Pi-hole](docs/screenshots/pihole.png)
+
+Queries and blocks today, the share blocked, domains on blocklists and active clients, a chart of the last 24 hours (blocked against all queries), the top blocked domains and the top clients. The corner shows the API version and whether blocking is on.
+
+The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off** blocking; while it is paused or off, one button turns it back on. **Left** and **Right** move between buttons, **OK** chooses. Works with Pi-hole v5 and v6.
 
 ### My sites
 
