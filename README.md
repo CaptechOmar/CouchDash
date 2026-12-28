@@ -128,6 +128,12 @@ The screenshots named `tv-*` were taken on a TV against real servers; the client
 
 ![The dashboard](docs/screenshots/tv-dashboard.jpg)
 
+![The server row, AdGuard Home and MySpeed on the dashboard](docs/screenshots/tv-dashboard-server.jpg)
+
+![Recent requests and qBittorrent on the dashboard](docs/screenshots/tv-dashboard-requests.jpg)
+
+![Online rows on the dashboard](docs/screenshots/dashboard-rows.png)
+
 CouchDash opens on the dashboard, a column of cards. **Up** and **Down** move between cards, **Left** and **Right** move inside a card, and **OK** opens what is focused. Cards for services you have not set up do not appear; instead a card at the bottom offers to set them up (**OK** goes to Settings).
 
 Each card has a heading. Under each poster is the title (up to two lines) and the year with the age rating, for example "2024 · 12A".
@@ -144,12 +150,6 @@ Each card has a heading. Under each poster is the title (up to two lines) and th
 | **AdGuard Home, MySpeed, qBittorrent** | A summary card for each: queries and blocked share with a chart, the latest speed test, or the current speeds with what is downloading and seeding. | Opens the service. |
 | **Online rows** | Trending, popular and upcoming movies and series, the most anticipated titles, tonight's TV and anime (see [Online lists](#online-lists)). Titles you already have are left out. | Opens a detail page (below). |
 | **Missing movies** | Monitored Radarr movies without a file. | Opens the movie. |
-
-![The server row, AdGuard Home and MySpeed on the dashboard](docs/screenshots/tv-dashboard-server.jpg)
-
-![Recent requests and qBittorrent on the dashboard](docs/screenshots/tv-dashboard-requests.jpg)
-
-![Online rows on the dashboard](docs/screenshots/dashboard-rows.png)
 
 **Adding from a row.** For a title you do not have, **OK** opens a detail page with the poster, year, age rating, runtime, genres and overview, and one button: **Add to Radarr…** or **Add to Sonarr…**, which asks for the quality profile and root folder. A title you already have shows **Open in library** instead. Without Radarr or Sonarr, the title opens in Seerr to request it.
 

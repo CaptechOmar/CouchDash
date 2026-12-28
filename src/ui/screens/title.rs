@@ -327,7 +327,7 @@ impl MediaDetail {
                 list.retain(|(k, i)| !(*k == kind && *i == id));
             }
             ctx.jobs.action("Removed from your watchlist", move |t| {
-                seerr::watchlist_remove(t, &c, id)
+                seerr::watchlist_remove(t, &c, kind, id)
             });
         } else {
             if let Some(list) = self.watch.data.as_mut() {

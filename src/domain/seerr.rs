@@ -943,8 +943,15 @@ pub fn watchlist_add(
     send(t, c, Method::Post, "/watchlist", Some(&body)).map(|_| ())
 }
 
-pub fn watchlist_remove(t: &dyn Transport, c: &ServiceConfig, tmdb: i64) -> ApiResult<()> {
-    send(t, c, Method::Delete, &format!("/watchlist/{tmdb}"), None).map(|_| ())
+/// Seerr needs the media type in the query as well as the id.
+pub fn watchlist_remove(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    kind: MediaType,
+    tmdb: i64,
+) -> ApiResult<()> {
+    let path = format!("/watchlist/{tmdb}?mediaType={}", kind.key());
+    send(t, c, Method::Delete, &path, None).map(|_| ())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1502,7 +1509,7 @@ mod tests {
                 r#"{"totalPages":1,"results":[{"tmdbId":5,"mediaType":"tv"},{"tmdbId":6,"mediaType":"movie"}]}"#,
             )
             .on(Method::Post, "/api/v1/watchlist", 201, "{}")
-            .on(Method::Delete, "/api/v1/watchlist/5", 204, "");
+            .on(Method::Delete, "/api/v1/watchlist/5?mediaType=tv", 204, "");
         let list = watchlist(&fake, &config()).unwrap();
         assert_eq!(list, [(MediaType::Tv, 5), (MediaType::Movie, 6)]);
         watchlist_add(&fake, &config(), MediaType::Movie, 7, "Film").unwrap();
@@ -1511,7 +1518,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(body["tmdbId"], 7);
-        watchlist_remove(&fake, &config(), 5).unwrap();
+        watchlist_remove(&fake, &config(), MediaType::Tv, 5).unwrap();
     }
 
     #[test]
