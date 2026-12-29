@@ -389,7 +389,7 @@ function seerr(url) {
   if (p === '/auth/me') return { id: 1, displayName: 'Admin' };
   if (p === '/discover/watchlist') return { page: 1, totalPages: 1, results: [{ tmdbId: 9001, mediaType: 'tv' }] };
   const rated = p.match(/^\/(movie\/\d+\/ratingscombined|tv\/\d+\/ratings)$/);
-  if (rated) return { rt: { criticsScore: 94, audienceScore: 88 }, criticsScore: 94, audienceScore: 88 };
+  if (rated) return { rt: { criticsScore: 94, audienceScore: 88 }, imdb: { criticsScore: 7.8 }, criticsScore: 94, audienceScore: 88 };
   if (p.startsWith('/discover')) {
     const type = p.includes('/tv') ? 'tv' : p.includes('movies') ? 'movie' : null;
     return { results: Array.from({ length: 12 }, (_, i) => seerrMedia(i + (p.includes('upcoming') ? 5 : 0), type || (i % 2 ? 'tv' : 'movie'))) };

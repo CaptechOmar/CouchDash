@@ -891,6 +891,8 @@ pub fn hero_info(
 pub struct Ratings {
     pub critics: Option<i64>,
     pub audience: Option<i64>,
+    /// The IMDb rating out of 10, when Seerr could get one.
+    pub imdb: Option<f64>,
 }
 
 pub fn ratings(
@@ -912,6 +914,10 @@ pub fn ratings(
     Ok(Ratings {
         critics: score("criticsScore"),
         audience: score("audienceScore"),
+        imdb: json
+            .pointer("/imdb/criticsScore")
+            .and_then(Value::as_f64)
+            .filter(|v| *v > 0.),
     })
 }
 
@@ -1484,7 +1490,7 @@ mod tests {
                 Method::Get,
                 "/api/v1/movie/9/ratingscombined",
                 200,
-                r#"{"rt":{"criticsScore":94}}"#,
+                r#"{"rt":{"criticsScore":94},"imdb":{"criticsScore":7.8}}"#,
             )
             .on(
                 Method::Get,
@@ -1519,6 +1525,21 @@ mod tests {
             .unwrap();
         assert_eq!(body["tmdbId"], 7);
         watchlist_remove(&fake, &config(), MediaType::Tv, 5).unwrap();
+    }
+
+    #[test]
+    fn ratings_carry_the_imdb_score() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/movie/9/ratingscombined",
+            200,
+            r#"{"rt":{"criticsScore":94,"audienceScore":90},"imdb":{"criticsScore":7.8}}"#,
+        );
+        let r = ratings(&fake, &config(), MediaType::Movie, 9).unwrap();
+        assert_eq!(
+            (r.critics, r.audience, r.imdb),
+            (Some(94), Some(90), Some(7.8))
+        );
     }
 
     #[test]

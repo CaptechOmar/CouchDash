@@ -117,7 +117,7 @@ The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 
 ![Upcoming movies and studios](docs/screenshots/tv-seerr-studios.jpg)
 
-**Title page.** Poster, rating, runtime, genres, status, tagline and overview, buttons to add the title to your **Watchlist** and to request it (a movie asks you to confirm; a series opens a season picker where **OK** ticks seasons, then **Request N season(s)**), the crew, keywords, scores from TMDB and Rotten Tomatoes, release details, then the cast, recommendations and similar titles.
+**Title page.** Poster, rating, runtime, genres, status, tagline and overview, buttons to add the title to your **Watchlist** and to request it (a movie asks you to confirm; a series opens a season picker where **OK** ticks seasons, then **Request N season(s)**), the crew, keywords, scores from IMDb, TMDB and Rotten Tomatoes, release details, then the cast, recommendations and similar titles.
 
 ![A movie in Seerr](docs/screenshots/tv-seerr-movie.jpg)
 
@@ -589,6 +589,6 @@ You may use, change and share it, including in your own projects, as long as you
 - [Font Awesome Free](https://fontawesome.com/license/free) icons (CC BY 4.0): the system logos on the dashdot page.
 - [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache-2.0): the processor, memory, disk and network icons.
 - Flag images from [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (Apache-2.0).
-- The TMDB, Rotten Tomatoes and Fandango logos, which are their owners' trademarks and are not covered by this license.
+- The TMDB, Rotten Tomatoes, Fandango and IMDb logos, which are their owners' trademarks and are not covered by this license.
 
 CouchDash is not affiliated with SABnzbd, Radarr, Sonarr, Seerr, Pi-hole, AdGuard Home, MySpeed, dashdot, qBittorrent, TMDB, Trakt, TVmaze, AniList or LG.

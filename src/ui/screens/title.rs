@@ -136,6 +136,9 @@ impl MediaDetail {
                 out.push((logo, w, format!("{v}%")));
             }
         }
+        if let Some(v) = self.ratings.data.as_ref().and_then(|r| r.imdb) {
+            out.push(("imdb-score", 67., format!("{v:.1}")));
+        }
         if media.rating > 0. {
             out.push(("tmdb-score", 80., format!("{:.0}%", media.rating * 10.)));
         }
