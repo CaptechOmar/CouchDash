@@ -771,7 +771,11 @@ impl Screen for MediaDetail {
                         logo_w + 12. + r.measure(value, BODY, Weight::Semibold)
                     })
                     .collect();
-                let total: f32 = parts.iter().sum::<f32>() + 40. * (parts.len() - 1) as f32;
+                // The gap between scores shrinks so that four of them still fit the card.
+                let sum: f32 = parts.iter().sum();
+                let gaps = (parts.len() - 1).max(1) as f32;
+                let gap = ((card.w - 48. - sum) / gaps).clamp(12., 40.);
+                let total = sum + gap * (parts.len() - 1) as f32;
                 let mut sx = card.x + (card.w - total) / 2.;
                 for ((logo, logo_w, value), width) in scores.iter().zip(&parts) {
                     let art = Rect::new(sx, ry - 2., *logo_w, 34.);
@@ -785,7 +789,7 @@ impl Screen for MediaDetail {
                         Weight::Semibold,
                         TEXT,
                     );
-                    sx += width + 40.;
+                    sx += width + gap;
                 }
                 ry += SCORES_H;
                 r.fill(
