@@ -7,7 +7,7 @@ use super::seerr::{SearchResults, SeasonPicker, status_color};
 use super::shelf::{self, Poster};
 use crate::core::config::ServiceKind;
 use crate::domain::seerr::{
-    self, Details, Media, MediaType, Ratings, RequestOptions, availability_label,
+    self, Details, Episode, Media, MediaType, Ratings, RequestOptions, availability_label,
 };
 use crate::graphics::renderer::{Color, Rect, Renderer, Weight};
 use crate::ui::{
@@ -28,6 +28,7 @@ const SCORES_H: f32 = 76.;
 const BETWEEN: f32 = 24.;
 const SEASON_H: f32 = 84.;
 const SEASON_OPEN: f32 = 76.;
+const EPISODE_H: f32 = 92.;
 const SEASON_GAP: f32 = 12.;
 const SEASONS_HEAD: f32 = 70.;
 const DETAILS_W: f32 = 600.;
@@ -65,6 +66,10 @@ pub struct MediaDetail {
     focus: usize,
     button: usize,
     open: Vec<bool>,
+    /// Each season's episodes, read when the season is first opened.
+    episodes: Vec<Loader<Vec<Episode>>>,
+    /// What the user just chose for the watchlist, until Seerr's own answer catches up.
+    watch_now: Option<bool>,
     columns: [usize; 3],
     shelves: [shelf::State; 3],
     scrolls: [Scroll; 3],
@@ -85,6 +90,8 @@ impl MediaDetail {
             focus: 0,
             button: 0,
             open: Vec::new(),
+            episodes: Vec::new(),
+            watch_now: None,
             columns: [0; 3],
             shelves: Default::default(),
             scrolls: Default::default(),
@@ -100,6 +107,13 @@ impl MediaDetail {
     }
 
     fn on_watchlist(&self) -> bool {
+        if let Some(now) = self.watch_now {
+            return now;
+        }
+        // Seerr says so on the title itself; the watchlist page is only the fallback.
+        if let Some(on) = self.details.data.as_ref().and_then(|d| d.on_watchlist) {
+            return on;
+        }
         self.watch
             .data
             .iter()
@@ -143,6 +157,102 @@ impl MediaDetail {
             out.push(("tmdb-score", 80., format!("{:.0}%", media.rating * 10.)));
         }
         out
+    }
+
+    /// The open season's episodes, newest first like Seerr, each with when it airs.
+    fn draw_episodes(&self, r: &mut Renderer, n: usize, row: Rect) {
+        let top = row.y + SEASON_H + SEASON_OPEN - 28.;
+        let Some(loader) = self.episodes.get(n) else {
+            return;
+        };
+        let Some(list) = loader.data.as_ref() else {
+            let text = match &loader.error {
+                Some(e) => e.as_str(),
+                None => "Loading episodes…",
+            };
+            widgets::text(
+                r,
+                row.x + 30.,
+                top + 24.,
+                text,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+            return;
+        };
+        if list.is_empty() {
+            widgets::text(
+                r,
+                row.x + 30.,
+                top + 24.,
+                "No episodes listed yet",
+                SMALL,
+                Weight::Regular,
+                MUTED,
+            );
+            return;
+        }
+        let today = time::OffsetDateTime::now_utc().date();
+        for (k, e) in list.iter().rev().enumerate() {
+            let y = top + k as f32 * EPISODE_H;
+            r.rounded(
+                Rect::new(row.x + 30., y, row.w - 60., 1.),
+                0.,
+                TEXT.alpha(0.1),
+            );
+            let when = airs(&e.aired, today);
+            let mut right = row.right() - 30.;
+            if !when.is_empty() {
+                let pw = r.measure(&when, SMALL, Weight::Semibold) + 28.;
+                right -= pw;
+                r.rounded(Rect::new(right, y + 14., pw, 38.), 19., TEXT.alpha(0.14));
+                widgets::text(
+                    r,
+                    right + 14.,
+                    y + 21.,
+                    &when,
+                    SMALL,
+                    Weight::Semibold,
+                    TEXT,
+                );
+            }
+            let title = if e.name.is_empty() {
+                format!("Episode {}", e.number)
+            } else {
+                format!("{} - {}", e.number, e.name)
+            };
+            widgets::fitted(
+                r,
+                row.x + 30.,
+                y + 18.,
+                &title,
+                BODY,
+                Weight::Semibold,
+                TEXT,
+                (right - row.x - 60.).max(100.),
+            );
+            let mut line = String::new();
+            if !e.aired.is_empty() {
+                line = long_date(&e.aired);
+            }
+            if !e.overview.is_empty() {
+                if !line.is_empty() {
+                    line.push_str("  ·  ");
+                }
+                line.push_str(&e.overview.replace('\n', " "));
+            }
+            widgets::fitted(
+                r,
+                row.x + 30.,
+                y + 56.,
+                &line,
+                SMALL,
+                Weight::Regular,
+                MUTED,
+                row.w - 60.,
+            );
+        }
     }
 
     /// The rows of the details card.
@@ -255,12 +365,15 @@ impl MediaDetail {
     }
 
     fn season_height(&self, n: usize) -> f32 {
-        SEASON_H
-            + if self.open.get(n).copied().unwrap_or(false) {
-                SEASON_OPEN
-            } else {
-                0.
-            }
+        if !self.open.get(n).copied().unwrap_or(false) {
+            return SEASON_H;
+        }
+        let rows = self
+            .episodes
+            .get(n)
+            .and_then(|l| l.data.as_ref())
+            .map_or(1, |e| e.len().max(1));
+        SEASON_H + SEASON_OPEN + rows as f32 * EPISODE_H
     }
 
     /// Where each focusable thing sits on the page (top, bottom), before scrolling.
@@ -325,7 +438,9 @@ impl MediaDetail {
             self.media.tmdb_id,
             self.media.title.clone(),
         );
-        if self.on_watchlist() {
+        let was_on = self.on_watchlist();
+        self.watch_now = Some(!was_on);
+        if was_on {
             if let Some(list) = self.watch.data.as_mut() {
                 list.retain(|(k, i)| !(*k == kind && *i == id));
             }
@@ -419,12 +534,32 @@ impl Screen for MediaDetail {
             });
         }
         if self.watch.due(ctx.jobs, ctx.time, 60.) {
-            self.watch
-                .request(ctx.jobs, ctx.time, move |t| seerr::watchlist(t, &c));
+            self.watch.request(ctx.jobs, ctx.time, {
+                let c = c.clone();
+                move |t| seerr::watchlist(t, &c)
+            });
         }
         let n = self.seasons();
         if self.open.len() != n {
             self.open.resize(n, false);
+        }
+        if self.episodes.len() != n {
+            self.episodes.resize_with(n, Loader::default);
+        }
+        let numbers: Vec<i64> = self
+            .details
+            .data
+            .as_ref()
+            .map(|d| d.seasons.iter().map(|s| s.number).collect())
+            .unwrap_or_default();
+        for (at, loader) in self.episodes.iter_mut().enumerate() {
+            loader.poll(ctx.jobs);
+            if self.open[at] && loader.due(ctx.jobs, ctx.time, 1800.) {
+                let (c, number) = (c.clone(), numbers[at]);
+                loader.request(ctx.jobs, ctx.time, move |t| {
+                    seerr::season_episodes(t, &c, id, number)
+                });
+            }
         }
     }
 
@@ -949,6 +1084,7 @@ impl Screen for MediaDetail {
                             MUTED,
                             row.w - 60.,
                         );
+                        self.draw_episodes(r, n, row);
                     }
                 }
                 Item::Cast | Item::Recs | Item::Similar => {
@@ -1114,6 +1250,30 @@ fn money(n: i64) -> String {
     format!("${out}")
 }
 
+/// "Airing in 3 days" or "Aired 6 days ago" for an episode date; empty when it has none.
+fn airs(date: &str, today: time::Date) -> String {
+    let mut parts = date.split('-').map(|p| p.parse::<i32>().ok());
+    let (Some(Some(y)), Some(Some(m)), Some(Some(d))) = (parts.next(), parts.next(), parts.next())
+    else {
+        return String::new();
+    };
+    let Some(day) = u8::try_from(m)
+        .ok()
+        .and_then(|m| time::Month::try_from(m).ok())
+        .zip(u8::try_from(d).ok())
+        .and_then(|(m, d)| time::Date::from_calendar_date(y, m, d).ok())
+    else {
+        return String::new();
+    };
+    let days = (day - today).whole_days();
+    let plural = |n: i64| if n == 1 { "day" } else { "days" };
+    match days {
+        0 => "Airs today".into(),
+        d if d > 0 => format!("Airing in {d} {}", plural(d)),
+        d => format!("Aired {} {} ago", -d, plural(-d)),
+    }
+}
+
 /// "2021-09-15" -> "Sep 15, 2021"; anything else comes back as it was.
 pub(super) fn long_date(date: &str) -> String {
     const MONTHS: [&str; 12] = [
@@ -1134,6 +1294,15 @@ pub(super) fn long_date(date: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn episodes_say_when_they_air() {
+        let today = time::Date::from_calendar_date(2026, time::Month::December, 31).unwrap();
+        assert_eq!(airs("2027-01-03", today), "Airing in 3 days");
+        assert_eq!(airs("2026-12-25", today), "Aired 6 days ago");
+        assert_eq!(airs("2026-12-31", today), "Airs today");
+        assert_eq!(airs("", today), "");
+    }
 
     #[test]
     fn money_has_thousands_separators() {

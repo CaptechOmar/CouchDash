@@ -502,6 +502,8 @@ pub struct Details {
     pub trailer: Option<String>,
     /// The collection a film belongs to: (TMDB id, name).
     pub collection: Option<(i64, String)>,
+    /// Whether the signed-in user has it on their watchlist, as Seerr says on the title itself.
+    pub on_watchlist: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -713,6 +715,7 @@ pub fn details(
             .map(|k| s(k, "name"))
             .filter(|n| !n.is_empty())
             .collect(),
+        on_watchlist: json.get("onUserWatchlist").and_then(Value::as_bool),
         collection: json
             .get("collection")
             .filter(|v| i(v, "id") > 0)
@@ -886,6 +889,34 @@ pub fn hero_info(
     })
 }
 
+/// One episode of a season, as Seerr lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Episode {
+    pub number: i64,
+    pub name: String,
+    /// "YYYY-MM-DD", empty when unknown.
+    pub aired: String,
+    pub overview: String,
+}
+
+pub fn season_episodes(
+    t: &dyn Transport,
+    c: &ServiceConfig,
+    tmdb: i64,
+    season: i64,
+) -> ApiResult<Vec<Episode>> {
+    let json = get(t, c, &format!("/tv/{tmdb}/season/{season}"))?;
+    Ok(list(json.get("episodes").unwrap_or(&Value::Null))
+        .iter()
+        .map(|e| Episode {
+            number: i(e, "episodeNumber"),
+            name: s(e, "name"),
+            aired: s(e, "airDate"),
+            overview: s(e, "overview"),
+        })
+        .collect())
+}
+
 /// Critics' and audience scores from Rotten Tomatoes, as far as Seerr could get them.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Ratings {
@@ -946,7 +977,19 @@ pub fn watchlist_add(
     title: &str,
 ) -> ApiResult<()> {
     let body = json!({ "tmdbId": tmdb, "mediaType": kind.key(), "title": title });
-    send(t, c, Method::Post, "/watchlist", Some(&body)).map(|_| ())
+    // 409 means it is already there, which is what was asked for.
+    tolerate(
+        send(t, c, Method::Post, "/watchlist", Some(&body)),
+        "HTTP 409",
+    )
+}
+
+/// Success, or an error that only says nothing needed doing.
+fn tolerate(result: ApiResult<Value>, harmless: &str) -> ApiResult<()> {
+    match result {
+        Err(e) if e.contains(harmless) => Ok(()),
+        other => other.map(|_| ()),
+    }
 }
 
 /// Seerr needs the media type in the query as well as the id.
@@ -957,7 +1000,8 @@ pub fn watchlist_remove(
     tmdb: i64,
 ) -> ApiResult<()> {
     let path = format!("/watchlist/{tmdb}?mediaType={}", kind.key());
-    send(t, c, Method::Delete, &path, None).map(|_| ())
+    // 404 means it is not there any more, which is what was asked for.
+    tolerate(send(t, c, Method::Delete, &path, None), "not found here")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1540,6 +1584,37 @@ mod tests {
             (r.critics, r.audience, r.imdb),
             (Some(94), Some(90), Some(7.8))
         );
+    }
+
+    #[test]
+    fn a_duplicate_or_missing_watchlist_entry_is_not_an_error() {
+        let fake = Fake::new()
+            .on(Method::Post, "/api/v1/watchlist", 409, "{}")
+            .on(
+                Method::Delete,
+                "/api/v1/watchlist/5?mediaType=movie",
+                404,
+                "{}",
+            );
+        watchlist_add(&fake, &config(), MediaType::Movie, 5, "Film").unwrap();
+        watchlist_remove(&fake, &config(), MediaType::Movie, 5).unwrap();
+    }
+
+    #[test]
+    fn a_season_lists_its_episodes() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/tv/9/season/1",
+            200,
+            r#"{"episodes":[{"episodeNumber":1,"name":"Pilot","airDate":"2026-12-25","overview":"Hi"},{"episodeNumber":2,"name":"Two"}]}"#,
+        );
+        let eps = season_episodes(&fake, &config(), 9, 1).unwrap();
+        assert_eq!(eps.len(), 2);
+        assert_eq!(
+            (eps[0].name.as_str(), eps[0].aired.as_str()),
+            ("Pilot", "2026-12-25")
+        );
+        assert_eq!(eps[1].aired, "");
     }
 
     #[test]
