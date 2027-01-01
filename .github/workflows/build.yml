@@ -183,5 +183,12 @@ jobs:
           notes=docs/releases/$tag.md
           [ -f "$notes" ] || { echo "Missing $notes"; exit 1; }
           ls -l dist
-          gh release create "$tag" dist/* --verify-tag --latest \
-            --title "CouchDash $tag" --notes-file "$notes"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # The release was started on GitHub's website: add the files and the notes to it.
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --latest --prerelease=false \
+              --title "CouchDash $tag" --notes-file "$notes"
+          else
+            gh release create "$tag" dist/* --verify-tag --latest \
+              --title "CouchDash $tag" --notes-file "$notes"
+          fi
