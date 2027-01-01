@@ -587,6 +587,7 @@ You may use, change and share it, including in your own projects, as long as you
 - [Inter](https://rsms.me/inter/) font (SIL Open Font License 1.1).
 - [Ionicons](https://ionic.io/ionicons) (MIT).
 - [Font Awesome Free](https://fontawesome.com/license/free) icons (CC BY 4.0): the system logos on the dashdot page.
+- "Download Package" icon by [Dazzle UI](https://dazzleui.gumroad.com/l/dazzleiconsfree) ([Dazzle Line Icons on SVG Repo](https://www.svgrepo.com), [CC Attribution](https://www.svgrepo.com/page/licensing/#CC%20Attribution)), recoloured: the qBittorrent entry icon.
 - [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache-2.0): the processor, memory, disk and network icons.
 - Flag images from [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (Apache-2.0).
 - The TMDB, Rotten Tomatoes, Fandango and IMDb logos, which are their owners' trademarks and are not covered by this license.

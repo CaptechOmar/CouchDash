@@ -18,9 +18,11 @@ This product includes third-party material:
 - Ionicons, Copyright (c) 2015-present Ionic, MIT License
   (assets/ui-icons/LICENSE).
 - The qBittorrent entry icon (assets/nav-qbittorrent.svg, rendered to
-  assets/ui-icons/nav-qbittorrent.png) is a "Download Package" icon supplied by
-  the project owner from SVG Repo (https://www.svgrepo.com). Its licence has
-  not been checked yet; confirm it before a release that ships it.
+  assets/ui-icons/nav-qbittorrent.png) is "Download Package" by Dazzle UI, from
+  the Dazzle Line Icons collection on SVG Repo
+  (https://dazzleui.gumroad.com/l/dazzleiconsfree), licensed under CC Attribution
+  (https://www.svgrepo.com/page/licensing/#CC%20Attribution). It was changed:
+  recoloured and rendered to a PNG.
 
 Data sources and trademarks:
 
