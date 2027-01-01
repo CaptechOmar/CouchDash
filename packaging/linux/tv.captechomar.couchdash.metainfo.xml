@@ -12,5 +12,5 @@
   <url type="homepage">https://github.com/CaptechOmar/CouchDash</url>
   <provides><binary>brewdash</binary></provides>
   <content_rating type="oars-1.1"/>
-  <releases><release version="0.2" date="2026-12-21"/></releases>
+  <releases><release version="1.0.0" date="2027-01-01"/></releases>
 </component>

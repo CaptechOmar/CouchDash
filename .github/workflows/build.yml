@@ -113,8 +113,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Publish GitHub Release
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      - name: Publish GitHub Release (TV package only, from a manual run)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
@@ -150,3 +150,38 @@ jobs:
             --prerelease --target "${{ github.sha }}" \
             --title "CouchDash beta ${{ github.run_number }}" \
             --notes "Rolling build of the latest main (${{ github.sha }}): the TV package, plus an AppImage and a Flatpak bundle for Linux and a zip for Windows. Add this address in the Homebrew Channel under Settings, Repositories: $base/apps.json"
+
+  stable:
+    name: Publish the stable release
+    needs: [checks-and-build, desktop]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(node -p "require('./appinfo.json').version")
+          [ "${{ github.ref_name }}" = "v$version" ] || { echo "Tag ${{ github.ref_name }} does not match appinfo.json version $version"; exit 1; }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          base="https://github.com/${{ github.repository }}/releases/download/$tag"
+          icon="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/assets/icons/icon.png"
+          node tools/gen-repo.mjs dist/*.ipk repo "$base" "$icon" "https://github.com/${{ github.repository }}"
+          cp repo/apps.json repo/manifest.json dist/
+          (cd dist && sha256sum * > sha256sums.txt)
+          notes=docs/releases/$tag.md
+          [ -f "$notes" ] || { echo "Missing $notes"; exit 1; }
+          ls -l dist
+          gh release create "$tag" dist/* --verify-tag --latest \
+            --title "CouchDash $tag" --notes-file "$notes"
