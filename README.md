@@ -117,7 +117,7 @@ The tabs are **Discover**, **Requests**, **Issues** and **Search**.
 
 ![Upcoming movies and studios](docs/screenshots/tv-seerr-studios.jpg)
 
-**Title page.** Poster, rating, runtime, genres, status, tagline and overview, buttons to add the title to your **Watchlist** and to request it (a movie asks you to confirm; a series opens a season picker where **OK** ticks seasons, then **Request N season(s)**), the crew, keywords, scores from IMDb, TMDB and Rotten Tomatoes, release details, then the cast, recommendations and similar titles.
+**Title page.** Poster, rating, runtime, genres, status, tagline and overview, buttons to add the title to your **Watchlist** and to request it (a movie asks you to confirm; a series opens a season picker where **OK** ticks seasons, then **Request N season(s)**), the crew, keywords, scores from IMDb, TMDB and Rotten Tomatoes, release details, then the cast, recommendations and similar titles. If you pick a Jellyfin app in the Seerr settings, titles that are in your Jellyfin library get a **Play** button that opens that app on the TV (see [Play in Jellyfin](#play-in-jellyfin)).
 
 ![A movie in Seerr](docs/screenshots/tv-seerr-movie.jpg)
 
@@ -261,6 +261,15 @@ The top row shows the speed, what is left, the time left and free space. The tab
 Queries and blocks today, the share blocked, domains on blocklists and active clients, a chart of the last 24 hours (blocked against all queries), the top blocked domains and the top clients. The corner shows the API version and whether blocking is on.
 
 The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or **Turn off** blocking; while it is paused or off, one button turns it back on. **Left** and **Right** move between buttons, **OK** chooses. Works with Pi-hole v5 and v6.
+
+### Play in Jellyfin
+
+In **Settings**, **Seerr**, the **Jellyfin app** row switches between Off, **Litefin** and **Native Jelly**. With one chosen, a movie or series that Seerr says is in your Jellyfin library gets a button next to **Request**:
+
+- **Litefin** (`org.litefin.app`): the button plays the title at once (a series plays its next episode).
+- **Native Jelly** (`com.sostk.nativejelly`): the button opens the title's page in Native Jelly, where you press play. Native Jelly never starts playback from outside.
+
+It needs a Jellyfin server connected to Seerr and the chosen app installed on the TV, and it only works on the TV.
 
 ### My sites
 

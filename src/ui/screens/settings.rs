@@ -1,5 +1,5 @@
 //! Settings: the four services, their connection state, phone setup and per-field editing.
-use crate::core::config::{ServiceConfig, ServiceKind, ServicePatch, mask};
+use crate::core::config::{JellyfinClient, ServiceConfig, ServiceKind, ServicePatch, mask};
 use crate::domain::arr::{self, Arr, Disk, Health};
 use crate::domain::connection::ConnState;
 use crate::graphics::renderer::{Rect, Renderer, Weight};
@@ -359,7 +359,11 @@ impl Screen for SettingsScreen {
             }
             Key::Ok => {
                 let kind = listed(ctx)[self.focus];
-                return Action::Push(Box::new(ServiceEdit::new(kind, ctx.config(kind).clone())));
+                return Action::Push(Box::new(ServiceEdit::new(
+                    kind,
+                    ctx.config(kind).clone(),
+                    ctx.settings.jellyfin_client,
+                )));
             }
             _ => {}
         }
@@ -732,6 +736,8 @@ enum Field {
     Port,
     BaseUrl,
     Https,
+    /// Seerr only: which Jellyfin app the Play button opens.
+    Player,
     ApiKey,
     Username,
     Password,
@@ -750,13 +756,18 @@ fn fields_for(kind: ServiceKind) -> Vec<Field> {
     if kind.uses_key() {
         fields.push(Field::ApiKey);
     }
-    fields.extend([Field::Username, Field::Password, Field::Save]);
+    fields.extend([Field::Username, Field::Password]);
+    if kind == ServiceKind::Seerr {
+        fields.push(Field::Player);
+    }
+    fields.push(Field::Save);
     fields
 }
 
 pub struct ServiceEdit {
     kind: ServiceKind,
     draft: ServiceConfig,
+    client: JellyfinClient,
     fields: Vec<Field>,
     focus: usize,
     edited: Inbox<(usize, String)>,
@@ -764,10 +775,11 @@ pub struct ServiceEdit {
 }
 
 impl ServiceEdit {
-    pub fn new(kind: ServiceKind, draft: ServiceConfig) -> Self {
+    pub fn new(kind: ServiceKind, draft: ServiceConfig, client: JellyfinClient) -> Self {
         Self {
             kind,
             draft,
+            client,
             fields: fields_for(kind),
             focus: 0,
             edited: inbox(),
@@ -792,6 +804,7 @@ impl ServiceEdit {
                     "••••••".into()
                 }
             }
+            Field::Player => self.client.name().into(),
             Field::Save => String::new(),
         }
     }
@@ -810,6 +823,7 @@ impl ServiceEdit {
             Field::Password if self.kind.own_login() => "Password",
             Field::Username => "Proxy username",
             Field::Password => "Proxy password",
+            Field::Player => "Jellyfin app",
             Field::Save => "Save and test",
         }
     }
@@ -836,6 +850,9 @@ impl ServiceEdit {
             }
             Field::Username | Field::Password => {
                 "Only if your reverse proxy asks for a login.".into()
+            }
+            Field::Player => {
+                "OK switches. Adds a play button to titles in your Jellyfin library.".into()
             }
             _ => String::new(),
         }
@@ -907,6 +924,11 @@ impl Screen for ServiceEdit {
                 match field {
                     Field::Enabled => self.draft.enabled = !self.draft.enabled,
                     Field::Https => self.draft.https = !self.draft.https,
+                    Field::Player => {
+                        let all = JellyfinClient::ALL;
+                        let at = all.iter().position(|c| *c == self.client).unwrap_or(0);
+                        self.client = all[(at + 1) % all.len()];
+                    }
                     Field::Save => {
                         if let Some(owner) = ctx.settings.key_owner(self.kind, &self.draft.api_key)
                         {
@@ -918,6 +940,9 @@ impl Screen for ServiceEdit {
                         }
                         let mut settings = ctx.settings.clone();
                         *settings.get_mut(self.kind) = self.draft.clone();
+                        if self.kind == ServiceKind::Seerr {
+                            settings.jellyfin_client = self.client;
+                        }
                         return Action::Many(vec![
                             Action::SaveSettings(Box::new(settings)),
                             Action::Pop,
@@ -1315,7 +1340,11 @@ impl Screen for MoreServices {
             Key::Back | Key::Left => return Action::Pop,
             Key::Ok => {
                 let kind = off[self.focus];
-                return Action::Push(Box::new(ServiceEdit::new(kind, ctx.config(kind).clone())));
+                return Action::Push(Box::new(ServiceEdit::new(
+                    kind,
+                    ctx.config(kind).clone(),
+                    ctx.settings.jellyfin_client,
+                )));
             }
             _ => {}
         }

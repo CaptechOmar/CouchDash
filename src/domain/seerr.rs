@@ -504,6 +504,8 @@ pub struct Details {
     pub collection: Option<(i64, String)>,
     /// Whether the signed-in user has it on their watchlist, as Seerr says on the title itself.
     pub on_watchlist: Option<bool>,
+    /// The title's id in the Jellyfin library, when it is in it.
+    pub jellyfin_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -716,6 +718,11 @@ pub fn details(
             .filter(|n| !n.is_empty())
             .collect(),
         on_watchlist: json.get("onUserWatchlist").and_then(Value::as_bool),
+        jellyfin_id: json
+            .pointer("/mediaInfo/jellyfinMediaId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
         collection: json
             .get("collection")
             .filter(|v| i(v, "id") > 0)
@@ -1598,6 +1605,18 @@ mod tests {
             );
         watchlist_add(&fake, &config(), MediaType::Movie, 5, "Film").unwrap();
         watchlist_remove(&fake, &config(), MediaType::Movie, 5).unwrap();
+    }
+
+    #[test]
+    fn details_carry_the_jellyfin_id() {
+        let fake = Fake::new().on(
+            Method::Get,
+            "/api/v1/movie/9",
+            200,
+            r#"{"id":9,"mediaInfo":{"status":5,"jellyfinMediaId":"abc"}}"#,
+        );
+        let d = details(&fake, &config(), MediaType::Movie, 9).unwrap();
+        assert_eq!(d.jellyfin_id.as_deref(), Some("abc"));
     }
 
     #[test]

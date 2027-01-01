@@ -313,6 +313,71 @@ pub enum BackdropStyle {
     Off,
 }
 
+/// The Jellyfin app on the TV that the Play button on a Seerr title opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JellyfinClient {
+    /// No button.
+    #[default]
+    Off,
+    /// Litefin plays the title at once.
+    Litefin,
+    /// Native Jelly opens the title's page.
+    Native,
+}
+
+impl JellyfinClient {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Litefin, Self::Native];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Litefin => "Litefin",
+            Self::Native => "Native Jelly",
+        }
+    }
+
+    /// The label of the button on a title.
+    pub fn button(self) -> &'static str {
+        match self {
+            Self::Off => "",
+            Self::Litefin => "Play in Litefin",
+            Self::Native => "Open in Native Jelly",
+        }
+    }
+
+    /// The app to launch and the launch parameters for one title, when the client can take it.
+    /// `item` is the title's id in Jellyfin as Seerr reports it.
+    pub fn launch(
+        self,
+        series: bool,
+        tmdb: i64,
+        item: &str,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let item: String = item.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        let valid = item.len() == 32;
+        match self {
+            Self::Off => None,
+            // Litefin falls back to the TMDB id when the item id is not one it can see.
+            Self::Litefin => Some((
+                "org.litefin.app",
+                serde_json::json!({
+                    "tmdbId": tmdb,
+                    "mediaType": if series { "tv" } else { "movie" },
+                    "itemId": item,
+                    "play": valid,
+                }),
+            )),
+            // Native Jelly needs the Jellyfin id and opens the page, never playback.
+            Self::Native if valid => Some((
+                "com.sostk.nativejelly",
+                serde_json::json!({ "itemId": item }),
+            )),
+            Self::Native => None,
+        }
+    }
+}
+
 /// How the side menu looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -395,6 +460,8 @@ pub struct Settings {
     pub dashboard_order: Vec<String>,
     /// Dashboard cards the user hid.
     pub dashboard_hidden: Vec<String>,
+    /// The Jellyfin app the Play button on a Seerr title opens.
+    pub jellyfin_client: JellyfinClient,
     /// Bars or continuous lines for the graphs.
     pub graph_style: GraphStyle,
     /// Docked or floating side menu.
@@ -429,6 +496,7 @@ impl std::fmt::Debug for Settings {
             .field("dashboard_hidden", &self.dashboard_hidden)
             .field("graph_style", &self.graph_style)
             .field("sidebar_style", &self.sidebar_style)
+            .field("jellyfin_client", &self.jellyfin_client)
             .field("backdrop", &self.backdrop)
             .field("show_fps", &self.show_fps)
             .field("myspeed_range", &self.myspeed_range)
@@ -679,6 +747,31 @@ impl ServicePatch {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_jellyfin_client_is_given_what_it_can_use() {
+        let id = "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9";
+        let (app, params) = JellyfinClient::Litefin.launch(false, 603, id).unwrap();
+        assert_eq!(app, "org.litefin.app");
+        assert_eq!(params["itemId"], "0a1b2c3d4e5f60718293a4b5c6d7e8f9");
+        assert_eq!(
+            (params["mediaType"].as_str(), params["play"].as_bool()),
+            (Some("movie"), Some(true))
+        );
+        let (app, params) = JellyfinClient::Native.launch(true, 1, id).unwrap();
+        assert_eq!(app, "com.sostk.nativejelly");
+        assert_eq!(
+            params,
+            serde_json::json!({ "itemId": "0a1b2c3d4e5f60718293a4b5c6d7e8f9" })
+        );
+        // Litefin still opens the title when the id is no good; Native Jelly cannot.
+        assert_eq!(
+            JellyfinClient::Litefin.launch(true, 9, "x").unwrap().1["play"],
+            false
+        );
+        assert!(JellyfinClient::Native.launch(false, 9, "x").is_none());
+        assert!(JellyfinClient::Off.launch(false, 9, id).is_none());
+    }
+
     use super::*;
 
     #[test]

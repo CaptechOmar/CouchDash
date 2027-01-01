@@ -31,6 +31,18 @@ pub fn open(url: &str) -> Result<(), String> {
     launch(&payload).map_err(|last| format!("The TV did not open its browser: {last}"))
 }
 
+/// Opens another app on the TV with launch parameters.
+#[cfg(feature = "webos")]
+pub fn open_app(id: &str, params: &serde_json::Value) -> Result<(), String> {
+    let payload = serde_json::json!({ "id": id, "params": params }).to_string();
+    launch(&payload).map_err(|last| format!("The TV did not open the app: {last}"))
+}
+
+#[cfg(not(feature = "webos"))]
+pub fn open_app(_id: &str, _params: &serde_json::Value) -> Result<(), String> {
+    Err("Opening another app only works on the TV".into())
+}
+
 /// Asks the application manager to launch an app; returns luna's reply on failure.
 #[cfg(feature = "webos")]
 fn launch(payload: &str) -> Result<(), String> {

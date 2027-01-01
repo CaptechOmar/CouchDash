@@ -431,6 +431,30 @@ impl MediaDetail {
         Action::Push(Box::new(SeasonPicker::new(title, id, seasons, options)))
     }
 
+    /// What the Play button would open: the app and its launch parameters. None when the client is
+    /// off, or the title is not in the Jellyfin library.
+    fn play_target(&self, ctx: &Ctx) -> Option<(&'static str, serde_json::Value)> {
+        let media = self.shown();
+        if !matches!(media.status, 4 | 5) {
+            return None;
+        }
+        let id = self.details.data.as_ref()?.jellyfin_id.as_deref()?;
+        ctx.settings
+            .jellyfin_client
+            .launch(media.kind == MediaType::Tv, media.tmdb_id, id)
+    }
+
+    fn play(&self, ctx: &mut Ctx) -> Action {
+        let Some((app, params)) = self.play_target(ctx) else {
+            return Action::None;
+        };
+        let name = ctx.settings.jellyfin_client.name();
+        ctx.jobs.action(format!("Opening {name}"), move |_| {
+            crate::adapters::browser::open_app(app, &params)
+        });
+        Action::None
+    }
+
     fn toggle_watchlist(&mut self, ctx: &mut Ctx) -> Action {
         let c = ctx.config(KIND).clone();
         let (kind, id, name) = (
@@ -584,7 +608,14 @@ impl Screen for MediaDetail {
                 }
             },
             Key::Right => match item {
-                Item::Buttons => self.button = (self.button + 1).min(1),
+                Item::Buttons => {
+                    let last = if self.play_target(ctx).is_some() {
+                        2
+                    } else {
+                        1
+                    };
+                    self.button = (self.button + 1).min(last);
+                }
                 Item::Season(_) | Item::Collection => {}
                 _ => {
                     let len = self.shelf_len(item);
@@ -596,7 +627,8 @@ impl Screen for MediaDetail {
             },
             Key::Ok => match item {
                 Item::Buttons if self.button == 0 => return self.toggle_watchlist(ctx),
-                Item::Buttons => return self.request(ctx),
+                Item::Buttons if self.button == 1 => return self.request(ctx),
+                Item::Buttons => return self.play(ctx),
                 Item::Collection => {
                     if let Some((id, name)) = self.collection() {
                         return Action::Push(Box::new(SearchResults::browse(
@@ -815,6 +847,26 @@ impl Screen for MediaDetail {
         );
         crate::ui::hit(b1, crate::ui::zone::BUTTONS, 0);
         crate::ui::hit(b2, crate::ui::zone::BUTTONS, 1);
+        if self.play_target(ctx).is_some() {
+            let label = ctx.settings.jellyfin_client.button();
+            let b3 = Rect::new(
+                b2.right() + 20.,
+                by,
+                widgets::button_width(r, "play", label),
+                72.,
+            );
+            glass_button(
+                r,
+                ctx,
+                b3,
+                "play",
+                label,
+                here && self.button == 2,
+                1.,
+                None,
+            );
+            crate::ui::hit(b3, crate::ui::zone::BUTTONS, 2);
+        }
 
         // Crew, keywords and the details card.
         let iy = HERO - off;
