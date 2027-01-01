@@ -448,10 +448,12 @@ impl MediaDetail {
         let Some((app, params)) = self.play_target(ctx) else {
             return Action::None;
         };
-        let name = ctx.settings.jellyfin_client.name();
-        ctx.jobs.action(format!("Opening {name}"), move |_| {
-            crate::adapters::browser::open_app(app, &params)
-        });
+        let client = ctx.settings.jellyfin_client;
+        let fresh = client.fresh_start();
+        ctx.jobs
+            .action(format!("Opening {}", client.name()), move |_| {
+                crate::adapters::browser::open_app(app, &params, fresh)
+            });
         Action::None
     }
 
