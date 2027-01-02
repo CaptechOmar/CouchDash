@@ -31,45 +31,21 @@ pub fn open(url: &str) -> Result<(), String> {
     launch(&payload).map_err(|last| format!("The TV did not open its browser: {last}"))
 }
 
-/// Opens another app on the TV with launch parameters. With `fresh`, an app that is already
-/// running is closed first: some apps only read launch parameters when they start.
+/// Opens another app on the TV with launch parameters.
 #[cfg(feature = "webos")]
-pub fn open_app(id: &str, params: &serde_json::Value, fresh: bool) -> Result<(), String> {
-    use std::time::{Duration, Instant};
-    if fresh && is_running(id) {
-        let _ = luna("closeByAppId", &serde_json::json!({ "id": id }).to_string());
-        // The app may take a moment to finish its own shutdown.
-        let until = Instant::now() + Duration::from_secs(8);
-        while is_running(id) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        std::thread::sleep(Duration::from_millis(400));
-    }
+pub fn open_app(id: &str, params: &serde_json::Value) -> Result<(), String> {
     let payload = serde_json::json!({ "id": id, "params": params }).to_string();
     launch(&payload).map_err(|last| format!("The TV did not open the app: {last}"))
 }
 
 #[cfg(not(feature = "webos"))]
-pub fn open_app(_id: &str, _params: &serde_json::Value, _fresh: bool) -> Result<(), String> {
+pub fn open_app(_id: &str, _params: &serde_json::Value) -> Result<(), String> {
     Err("Opening another app only works on the TV".into())
-}
-
-/// Whether the application manager lists the app as running.
-#[cfg(feature = "webos")]
-fn is_running(id: &str) -> bool {
-    luna("running", "{}")
-        .is_ok_and(|text| text.replace(' ', "").contains(&format!("\"id\":\"{id}\"")))
 }
 
 /// Asks the application manager to launch an app; returns luna's reply on failure.
 #[cfg(feature = "webos")]
 fn launch(payload: &str) -> Result<(), String> {
-    luna("launch", payload).map(|_| ())
-}
-
-/// One call to the application manager; its reply when it succeeded, else what went wrong.
-#[cfg(feature = "webos")]
-fn luna(method: &str, payload: &str) -> Result<String, String> {
     use std::process::Command;
     let mut last = String::from("luna-send is not available");
     // The public bus is enough for a launch; the private one needs root (Homebrew Channel).
@@ -80,15 +56,15 @@ fn luna(method: &str, payload: &str) -> Result<String, String> {
                 "1",
                 "-w",
                 "5000",
-                &format!("luna://com.webos.applicationManager/{method}"),
+                "luna://com.webos.applicationManager/launch",
                 payload,
             ])
             .output()
         {
             Ok(out) => {
-                let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                let text = String::from_utf8_lossy(&out.stdout);
                 if text.contains("\"returnValue\":true") || text.contains("\"returnValue\": true") {
-                    return Ok(text);
+                    return Ok(());
                 }
                 last = text.trim().chars().take(200).collect();
             }

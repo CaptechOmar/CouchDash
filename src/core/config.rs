@@ -346,12 +346,6 @@ impl JellyfinClient {
         }
     }
 
-    /// Whether the app has to start from scratch to read a link: Native Jelly only reads its
-    /// launch parameters at start-up on most TVs, so a running copy is closed first.
-    pub fn fresh_start(self) -> bool {
-        self == Self::Native
-    }
-
     /// The app to launch and the launch parameters for one title, when the client can take it.
     /// `item` is the title's id in Jellyfin as Seerr reports it.
     pub fn launch(

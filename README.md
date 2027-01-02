@@ -267,7 +267,7 @@ The buttons pause blocking for **5 minutes**, **30 minutes** or **1 hour**, or *
 In **Settings**, **Seerr**, the **Jellyfin app** row switches between Off, **Litefin** and **Native Jelly**. With one chosen, a movie or series that Seerr says is in your Jellyfin library gets a button next to **Request**:
 
 - **Litefin** (`org.litefin.app`): the button plays the title at once (a series plays its next episode).
-- **Native Jelly** (`com.sostk.nativejelly`): the button opens the title's page in Native Jelly, where you press play. Native Jelly never starts playback from outside.  If Native Jelly is already running, CouchDash closes it and starts it again, because it only reads the title when it starts.
+- **Native Jelly** (`com.sostk.nativejelly`): the button opens the title's page in Native Jelly, where you press play. Native Jelly never starts playback from outside.
 
 It needs a Jellyfin server connected to Seerr and the chosen app installed on the TV, and it only works on the TV.
 
