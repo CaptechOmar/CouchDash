@@ -324,16 +324,19 @@ pub enum JellyfinClient {
     Litefin,
     /// Native Jelly opens the title's page.
     Native,
+    /// The nightly build of Native Jelly, which installs beside the normal one.
+    NativeNightly,
 }
 
 impl JellyfinClient {
-    pub const ALL: [Self; 3] = [Self::Off, Self::Litefin, Self::Native];
+    pub const ALL: [Self; 4] = [Self::Off, Self::Litefin, Self::Native, Self::NativeNightly];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Off => "Off",
             Self::Litefin => "Litefin",
             Self::Native => "Native Jelly",
+            Self::NativeNightly => "Native Jelly Nightly",
         }
     }
 
@@ -343,6 +346,7 @@ impl JellyfinClient {
             Self::Off => "",
             Self::Litefin => "Play in Litefin",
             Self::Native => "Open in Native Jelly",
+            Self::NativeNightly => "Open in Native Jelly Nightly",
         }
     }
 
@@ -373,7 +377,11 @@ impl JellyfinClient {
                 "com.sostk.nativejelly",
                 serde_json::json!({ "itemId": item }),
             )),
-            Self::Native => None,
+            Self::NativeNightly if valid => Some((
+                "com.sostk.nativejelly.nightly",
+                serde_json::json!({ "itemId": item }),
+            )),
+            Self::Native | Self::NativeNightly => None,
         }
     }
 }
@@ -769,6 +777,9 @@ mod tests {
             false
         );
         assert!(JellyfinClient::Native.launch(false, 9, "x").is_none());
+        let (app, params) = JellyfinClient::NativeNightly.launch(false, 1, id).unwrap();
+        assert_eq!(app, "com.sostk.nativejelly.nightly");
+        assert_eq!(params["itemId"], "0a1b2c3d4e5f60718293a4b5c6d7e8f9");
         assert!(JellyfinClient::Off.launch(false, 9, id).is_none());
     }
 
