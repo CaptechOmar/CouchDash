@@ -117,7 +117,7 @@ impl Screen for About {
             r,
             x,
             y,
-            "Inter font (SIL Open Font License 1.1), Ionicons (MIT) and build scripts adapted from Luma (MIT). The full notices are in the NOTICE file that comes with the source.",
+            "Alexandria font (SIL Open Font License 1.1), Ionicons (MIT) and build scripts adapted from Luma (MIT). The full notices are in the NOTICE file that comes with the source.",
             BODY,
             MUTED,
             w,

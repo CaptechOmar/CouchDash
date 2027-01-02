@@ -13,8 +13,9 @@ This product includes third-party material:
   Copyright (c) Luma contributors, MIT License (licenses/LUMA-MIT.txt):
   the webOS build and packaging scripts, the webOS key handling and the
   getauxval shim. Each adapted file says so at the top.
-- Inter font, Copyright 2016 The Inter Project Authors,
-  SIL Open Font License 1.1 (assets/fonts/OFL.txt).
+- Alexandria font, Copyright 2022 The Alexandria Project Authors
+  (https://github.com/Gue3bara/Alexandria), licensed under the
+  SIL Open Font License 1.1 (assets/fonts/OFL-Alexandria.txt).
 - Ionicons, Copyright (c) 2015-present Ionic, MIT License
   (assets/ui-icons/LICENSE).
 - The qBittorrent entry icon (assets/nav-qbittorrent.svg, rendered to

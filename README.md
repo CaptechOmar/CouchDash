@@ -593,7 +593,7 @@ CouchDash is licensed under the [Apache License 2.0](LICENSE).
 You may use, change and share it, including in your own projects, as long as you keep the [NOTICE](NOTICE) file and credit the CouchDash project. See `NOTICE` for the third-party parts:
 
 - Build scripts and webOS integration adapted from [Luma](https://github.com/ecklf/lg-luma) (MIT).
-- [Inter](https://rsms.me/inter/) font (SIL Open Font License 1.1).
+- [Alexandria](https://fonts.google.com/specimen/Alexandria) font (SIL Open Font License 1.1).
 - [Ionicons](https://ionic.io/ionicons) (MIT).
 - [Font Awesome Free](https://fontawesome.com/license/free) icons (CC BY 4.0): the system logos on the dashdot page.
 - "Download Package" icon by [Dazzle UI](https://dazzleui.gumroad.com/l/dazzleiconsfree) ([Dazzle Line Icons on SVG Repo](https://www.svgrepo.com), [CC Attribution](https://www.svgrepo.com/page/licensing/#CC%20Attribution)), recoloured: the qBittorrent entry icon.

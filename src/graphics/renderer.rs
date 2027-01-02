@@ -803,7 +803,7 @@ impl Renderer {
         color: Color,
     ) -> f32 {
         let px = self.px(size);
-        let mut glyphs = self.layout(text, weight, px);
+        let (mut glyphs, mut run_width) = self.layout(text, weight, px);
         if self.fonts.reset {
             // The atlas was recycled mid-string: draw what is queued with the old atlas, then
             // lay this string out again against the fresh one.
@@ -811,7 +811,7 @@ impl Renderer {
             // again by the second layout.
             self.fonts.reset = false;
             self.execute();
-            glyphs = self.layout(text, weight, px);
+            (glyphs, run_width) = self.layout(text, weight, px);
             self.fonts.reset = false;
         }
         self.upload_glyphs();
@@ -820,12 +820,11 @@ impl Renderer {
         let baseline = (y * self.scale + self.shift.1 + ascent).round();
         let atlas = self.atlas.id;
         let inv = 1. / ATLAS as f32;
-        let mut width = 0.;
-        for (pen, glyph) in &glyphs {
+        for (pen, rise, glyph) in &glyphs {
             if glyph.w > 0 {
                 let p = Rect::new(
                     origin_x + pen + glyph.left,
-                    baseline + glyph.top,
+                    baseline + glyph.top - rise,
                     glyph.w as f32,
                     glyph.h as f32,
                 );
@@ -838,9 +837,8 @@ impl Renderer {
                 // Large half-size so the SDF never clips glyphs.
                 self.quad_text(atlas, p, uv, color);
             }
-            width = pen + glyph.advance;
         }
-        width / self.scale
+        run_width / self.scale
     }
 
     fn quad_text(&mut self, atlas: u32, p: Rect, uv: Rect, color: Color) {
@@ -866,20 +864,14 @@ impl Renderer {
         text: &str,
         weight: FontWeight,
         px: u16,
-    ) -> Vec<(f32, super::text::Glyph)> {
-        let mut pen = 0f32;
-        let mut previous = None;
-        let mut out = Vec::with_capacity(text.len());
-        for c in text.chars() {
-            if let Some(p) = previous {
-                pen += self.fonts.kern(weight, p, c, px as f32);
-            }
-            let glyph = self.fonts.glyph(weight, c, px);
-            out.push((pen.round(), glyph));
-            pen += glyph.advance;
-            previous = Some(c);
+    ) -> (Vec<(f32, f32, super::text::Glyph)>, f32) {
+        let shaped = self.fonts.shape(text, weight, px);
+        let mut out = Vec::with_capacity(shaped.glyphs.len());
+        for &(gid, x, y) in &shaped.glyphs {
+            let glyph = self.fonts.glyph(weight, gid, px);
+            out.push((x.round(), y, glyph));
         }
-        out
+        (out, shaped.width)
     }
 
     fn upload_glyphs(&mut self) {

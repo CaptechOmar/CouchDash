@@ -30,6 +30,8 @@ serde_json = "1"
 time = { version = "0.3", features = ["local-offset", "formatting", "parsing", "macros"] }
 libc = { version = "0.2", optional = true }
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
+rustybuzz = "0.20.1"
+unicode-bidi = "0.3.18"
 
 [profile.release]
 lto = "fat"

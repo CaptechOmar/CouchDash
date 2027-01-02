@@ -392,7 +392,7 @@ fn run() -> Result<(), String> {
     let read = |name: &str| {
         std::fs::read(assets.join("fonts").join(name)).map_err(|e| format!("{name}: {e}"))
     };
-    let fonts = Fonts::new(&read("inter-400.ttf")?, &read("inter-600.ttf")?)?;
+    let fonts = Fonts::new(&read("alexandria-400.ttf")?, &read("alexandria-600.ttf")?)?;
     let mut renderer = Renderer::new(fonts)?;
     let mut icons = Icons::load(&assets.join("ui-icons"), &mut renderer);
     icons.load_flags(&assets.join("flags"), &mut renderer);
